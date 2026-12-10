@@ -2686,5 +2686,25 @@ class TestFingerprintWarningWithData(Temp):
         self.assertIn("check that --data", out)
 
 
+class TestInsideRealpathError(Temp):
+    """(0.5.4) On Python 3.9 for Windows, os.path.realpath raises OSError (WinError 53) for a network path it
+    can't reach; cli.inside used to let it escape (CI failure on the shared case s-unc-trailing). It now falls
+    back to the absolute path."""
+
+    def test_realpath_error_falls_back(self):
+        from unittest import mock
+
+        def broken(path, *a, **k):
+            raise FileNotFoundError(53, "The network path was not found", path)
+
+        folder = self.p("Game")
+        with mock.patch.object(cli.os.path, "realpath", broken):
+            self.assertTrue(cli.inside(os.path.join(folder, "Data", "x.txt"), folder))
+            self.assertTrue(cli.inside(folder + os.sep, folder))
+            self.assertFalse(cli.inside(self.p("Other", "x.txt"), folder))
+            self.assertTrue(cli.same_folder(os.path.join(folder, "a.txt"), os.path.join(folder, "b.txt")))
+            self.assertFalse(cli.same_folder(os.path.join(folder, "a.txt"), self.p("Other", "b.txt")))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

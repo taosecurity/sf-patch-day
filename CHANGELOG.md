@@ -10,7 +10,7 @@
 
 ### Fixed
 
-With no SFSE plugins folder, the Address Library line says it was not looked for, and the RESULT line says no plugins were checked, instead of claiming a result. `fingerprint` names `--data` in its warning when you gave it. The release job in CI can be rerun safely and never replaces a file already published.
+With no SFSE plugins folder, the Address Library line says it was not looked for, and the RESULT line says no plugins were checked, instead of claiming a result. `fingerprint` names `--data` in its warning when you gave it. The release job in CI can be rerun safely and never replaces a file already published. On Python 3.9 for Windows, a network path the PC can't reach no longer stops the game-folder check with an unexpected error.
 
 ### Example
 

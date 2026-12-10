@@ -131,9 +131,18 @@ def fail(msg, more=()):
     return CANNOT
 
 
+def _real(path):
+    """realpath, or the absolute path when realpath fails (Python 3.9 on Windows raises OSError for a network
+    path it can't reach)."""
+    try:
+        return os.path.normcase(os.path.realpath(path))
+    except OSError:
+        return os.path.normcase(os.path.abspath(path))
+
+
 def inside(path, folder):
     try:
-        p, f = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(folder))
+        p, f = _real(path), _real(folder)
         return os.path.commonpath([p, f]) == f
     except ValueError:  # different drives
         return False
@@ -141,9 +150,7 @@ def inside(path, folder):
 
 def same_folder(path, other):
     """True when path is other or sits right beside it (the same folder; subfolders don't count)."""
-    a = os.path.normcase(os.path.realpath(os.path.dirname(os.path.abspath(path))))
-    b = os.path.normcase(os.path.realpath(os.path.dirname(os.path.abspath(other))))
-    return a == b
+    return _real(os.path.dirname(os.path.abspath(path))) == _real(os.path.dirname(os.path.abspath(other)))
 
 
 def data_dirs(args):
