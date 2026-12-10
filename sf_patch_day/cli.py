@@ -177,6 +177,43 @@ def refuse_game_folder(out, data):
                                f"your own folder, next to your mod's source.")
 
 
+NOT_FOR_OUTPUT = (".esm", ".esp", ".esl", ".ba2", ".zip", ".7z", ".rar", ".strings", ".dlstrings", ".ilstrings",
+                  ".pex", ".psc", ".dll")
+INPUT_OPTIONS = ("catalog", "saved", "mods", "baseline", "plugin")
+
+
+def check_output(args):
+    """Refuses a --log or -o/--out path that would destroy something: a game or mod file name (.esm, .ba2, .dll and
+    the like), a folder, a Windows file-stream name (a colon in the name), or a file that is also one of the run's
+    inputs (the same file in other letter case, through a .. segment, a trailing dot, or a link). Nothing is written
+    first."""
+    ins = [getattr(args, n) for n in INPUT_OPTIONS if isinstance(getattr(args, n, None), str)]
+    ins += [p for p in (getattr(args, "paths", None) or []) if isinstance(p, str)]
+    for label, path in (("--log", getattr(args, "log", None)), ("-o/--out", getattr(args, "out", None))):
+        if not path:
+            continue
+        name = os.path.basename(path.rstrip("/\\"))
+        why = None
+        if os.path.isdir(path):
+            why = "is a folder, not a file"
+        elif os.path.splitext(name.rstrip(". "))[1].lower() in NOT_FOR_OUTPUT:
+            why = "has the name of a plugin, archive or program, which a report never is"
+        elif ":" in os.path.splitdrive(path)[1]:
+            why = "has a colon in the file name (Windows would write to a hidden stream)"
+        else:
+            for i in ins:
+                try:
+                    same = os.path.exists(path) and os.path.exists(i) and os.path.samefile(path, i)
+                except OSError:
+                    same = False
+                if same:
+                    why = f"is the same file as the input {log.show(os.path.basename(i))}"
+                    break
+        if why:
+            raise drift.DriftError(f"{label} {log.show(path)} {why}. Fix: give {label} a new file name in your own "
+                                   f"folder (for example report.txt); nothing was written.")
+
+
 def write_json(path, obj, force=True):
     if not force and os.path.exists(path):
         raise drift.DriftError(f"{path} already exists. Fix: add --force to overwrite it, or pick another name.")
@@ -198,6 +235,9 @@ def load_json(path, what):
         raise drift.DriftError(f"the {what} {path} isn't valid JSON (line {e.lineno}: {e.msg}). Fix: restore it from "
                                f"your backup or version control; a new snapshot only helps if your mod works with the "
                                f"masters as they are now.")
+    except (UnicodeDecodeError, RecursionError, ValueError) as e:  # not UTF-8, too deep, a huge number
+        raise drift.DriftError(f"the {what} {path} can't be read ({type(e).__name__}). Fix: restore it from your "
+                               f"backup or version control, or run drift snapshot again.")
 
 
 # ---- commands ---------------------------------------------------------------------------------------------------
@@ -490,6 +530,7 @@ def main(argv=None):
     _JSON[0] = bool(getattr(args, "json", False))
     log_open, code = False, CANNOT
     try:  # everything after this point ends in the finally below: the log closed and --json reset
+        check_output(args)
         err = log.setup(args.verbose, args.log)
         if err:
             code = fail(err)

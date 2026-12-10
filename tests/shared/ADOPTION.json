@@ -1,0 +1,37 @@
+{
+  "tool": "sf-patch-day",
+  "shared_version": 1,
+  "sets": [
+    "out-paths",
+    "damaged-inputs",
+    "damaged-plugins",
+    "terminal-text",
+    "paths-and-programs"
+  ],
+  "skipped_sets": {},
+  "exit_codes": {
+    "ok": [0],
+    "finding": [1, 2],
+    "refuse": [3]
+  },
+  "not_applicable": {
+    "out-inside-cleaned-folder": "the tool empties no folder",
+    "p-normal": "the tool searches no PATH for a program",
+    "p-cwd-planted-path-has-real": "the tool searches no PATH for a program",
+    "p-cwd-planted-only": "the tool searches no PATH for a program",
+    "p-dot-entry": "the tool searches no PATH for a program",
+    "p-empty-entry": "the tool searches no PATH for a program",
+    "p-relative-entry": "the tool searches no PATH for a program",
+    "p-quoted-entry": "the tool searches no PATH for a program",
+    "p-path-order": "the tool searches no PATH for a program",
+    "p-name-with-extension": "the tool searches no PATH for a program",
+    "p-given-path": "the tool searches no PATH for a program",
+    "p-system-tool": "the tool runs no program",
+    "u-unc-typed": "a path typed on the command line is used as given, and no file names a path to open",
+    "u-unc-from-file": "no file the tool reads names a path to open (a mods file names archives by file name only)"
+  },
+  "known_limits": {
+    "s-long-path-prefix": "C: a Windows long-path prefix (\\\\?\\) is not treated as the same folder as the plain spelling, so the check that stops a write into the game folder can miss it.",
+    "c-case-twin-folders": "C: on Linux, when two folders differ only in letter case (Data/SFSE/Plugins and Data/sfse/Plugins), sf-patch-day uses the first in name order and does not name both."
+  }
+}

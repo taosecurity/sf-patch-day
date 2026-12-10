@@ -48,6 +48,7 @@ jobs:
         run: |
           if [ "${{ matrix.pex }}" = "with" ]; then export SF_PEX_TOOLS="$GITHUB_WORKSPACE/sf-pex-tools-dep"; fi
           python -I tests/test_sf_patch_day.py -v
+          python -I tests/test_shared_cases.py -v
       - name: Commands from AGENTS.md
         shell: bash
         run: |

@@ -39,6 +39,7 @@ From the unzipped folder:
 
 ```
 python -I tests/test_sf_patch_day.py
+python -I tests/test_shared_cases.py
 ```
 
 It must end with `OK` (some tests say `skipped` when sf-pex-tools isn't installed; that's fine). Then

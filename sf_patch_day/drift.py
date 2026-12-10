@@ -38,6 +38,9 @@ def load_mods(path):
     except json.JSONDecodeError as e:
         raise DriftError(f"{path} isn't valid JSON (line {e.lineno}, column {e.colno}: {e.msg}). Fix: correct it; "
                          f"see examples/mods.example.json.")
+    except (UnicodeDecodeError, RecursionError, ValueError) as e:  # not UTF-8 (a UTF-16 save from Notepad), too deep, a huge number
+        raise DriftError(f"{path} can't be read as a mods file ({type(e).__name__}). Fix: save it as UTF-8 JSON like "
+                         f"examples/mods.example.json.")
     problems = validate_mods(mods)
     if problems:
         raise DriftError(f"{path} doesn't follow the mods file format:",
