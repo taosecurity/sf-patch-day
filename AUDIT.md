@@ -2,13 +2,15 @@
 
 ## Release review of 0.5.4 (2026-12-10)
 
-Range v0.5.3..79f4479 (public repo).
+Range v0.5.3..3e8d588 (public repo).
 
-- Code review (`/code-review high`), round 1: clean, 0 blocking.
-- Security review (`/security-review`), round 1: clean, 0 blocking.
-- Four nits were left unfixed because they are not blocking and don't affect normal use: the colon check on Linux paths in `check_output`, `--log` equal to `-o` is not compared, a rerun of the release step doesn't compare existing assets' checksums, and the `dlls` RESULT line repeats the no-plugins-folder note.
-- Review receipts: written for both rounds, kept outside the repo.
-- After the reviewed commit only docs changed: the CHANGELOG heading was dated and this section added.
+- Code review (`/code-review high`), round 1 on v0.5.3..79f4479: clean, 0 blocking.
+- Security review (`/security-review`), round 1 on v0.5.3..79f4479: clean, 0 blocking.
+- CI then failed on Windows with Python 3.9 only: `os.path.realpath` raises an error there for a network path the PC can't reach. Fixed in 3e8d588 (fall back to the absolute path), with a test that fails on the old code.
+- Code review round 2 and security review round 2, both on v0.5.3..3e8d588: clean, 0 blocking.
+- Nits were left unfixed because they are not blocking and don't affect normal use: the colon check on Linux paths in `check_output`, `--log` equal to `-o` is not compared, a rerun of the release step doesn't compare existing assets' checksums, and the `dlls` RESULT line repeats the no-plugins-folder note.
+- Review receipts: written for every round, kept outside the repo.
+- After the reviewed commit only docs changed: this section was updated.
 
 ## Release review of 0.5.3 (2026-11-27)
 
