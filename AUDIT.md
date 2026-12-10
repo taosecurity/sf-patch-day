@@ -1,5 +1,15 @@
 # sf-patch-day: audits
 
+## Release review of 0.5.4 (2026-12-10)
+
+Range v0.5.3..79f4479 (public repo).
+
+- Code review (`/code-review high`), round 1: clean, 0 blocking.
+- Security review (`/security-review`), round 1: clean, 0 blocking.
+- Four nits were left unfixed because they are not blocking and don't affect normal use: the colon check on Linux paths in `check_output`, `--log` equal to `-o` is not compared, a rerun of the release step doesn't compare existing assets' checksums, and the `dlls` RESULT line repeats the no-plugins-folder note.
+- Review receipts: written for both rounds, kept outside the repo.
+- After the reviewed commit only docs changed: the CHANGELOG heading was dated and this section added.
+
 ## Release review of 0.5.3 (2026-11-27)
 
 Backfilled on 2026-12-04 from NOTES.md; the review itself ran on the date in the heading.
