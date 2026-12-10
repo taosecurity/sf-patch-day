@@ -222,20 +222,23 @@ def cmd_dlls(args):
     else:
         return fail("Starfield wasn't found, so the game version is unknown. Fix: give --game <folder holding "
                     "Starfield.exe> or --game-version X.Y.Z.")
-    inputs, al_dirs, no_folder_note = list(args.paths), [], None
+    inputs, al_dirs, no_folder_note, folder_state = list(args.paths), [], None, "not used"
     if not inputs:
         if not game:
             return fail("no DLLs given and the game wasn't found. Fix: give a folder, zip or DLL, or --game.")
         default = paths.sfse_plugins_folder(game)
         if paths.sfse_plugins_folder_missing(game):  # nothing failed to read: it's not there (always so on Game Pass)
             no_folder_note = f"No SFSE plugins folder ({default}): no SFSE plugins are installed."
-        else:  # there, or it can't be told (no read access): read it, so a failure is a CANNOT READ
+            folder_state = "missing"
+        else:
+            folder_state = "read"  # there, or it can't be told (no read access): read it, so a failure is a CANNOT READ
             inputs = [default]
     elif game:
         # The Address Library file usually lives in the game's plugin folder even when you check a download.
         al_dirs.append(paths.sfse_plugins_folder(game))
     log.info("dlls", f"target {target}, game {game}, inputs {inputs}, Address Library also looked for in {al_dirs}")
     rep = dlls.run(inputs, target, game, game_pass=bool(game and paths.is_game_pass(game)), al_dirs=al_dirs)
+    rep["pluginsFolder"] = folder_state  # "missing", "read" (the game's default folder) or "not used" (paths given)
     if args.json:
         say(json.dumps(rep, indent=1))
     else:
@@ -443,8 +446,10 @@ def cmd_fingerprint(args):
     except (OSError, PluginError) as e:
         return fail(str(e))
     if unknown:
+        fix = (f"check that --data {args.data} is the game's Data folder." if args.data
+               else "give the game's Data folder with --data.")
         say(log.show(f"WARNING: these masters weren't found, so they are counted as full masters and the result may be wrong: "
-                     f"{', '.join(unknown)}. Fix: give the game's Data folder with --data."))
+                     f"{', '.join(unknown)}. Fix: {fix}"))
     say(log.show(f"{os.path.basename(path)}: probe FormID {probe:06X} (highest own {'/'.join(sorted(PROBE_TYPES))} in "
                  f"its own group), highest own FormID {max_own:06X} (over all records)"))
     say_warnings()

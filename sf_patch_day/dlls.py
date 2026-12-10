@@ -406,7 +406,9 @@ def _text_lines(rep, how_version):
     for n in s["notes"]:
         lines.append(f"  note: {n}")
     al = rep["address_library"]
+    no_folder = rep.get("pluginsFolder") == "missing"
     lines.append(f"Address Library: {al['file']} " + (f"found ({al['found']})" if al["found"] else
+                 "not looked for (there is no SFSE plugins folder to look in)" if no_folder else
                  "NOT FOUND in the folders checked (plugins that use it wait for its update)"))
     for p in rep["problems"]:
         lines.append(f"CANNOT READ: {p['path']}: {p['problem']}")
@@ -446,5 +448,7 @@ def _text_lines(rep, how_version):
     if rep["game_pass"] and rep["exit"] == 2:
         word = "SFSE plugins don't load on the Game Pass version" + (
             ", and some are locked to other game versions too" if c.get(LOCKED) else "")
+    if no_folder and rep["exit"] <= 1 and not rep["plugins"]:
+        word = "no SFSE plugins folder, so no plugins were checked"
     lines.append(f"RESULT: {word} ({summary})")
     return lines

@@ -2641,5 +2641,50 @@ class TestCreations(Temp):
         self.assertIn("Timestamp", out)
 
 
+class TestNoPluginsFolder(Temp):
+    """(0.5.4) A game with no Data\\SFSE\\Plugins folder says so in the JSON and in the text."""
+    def make_game(self):
+        game = self.p("Starfield")
+        write(os.path.join(game, "Starfield.exe"), mk.pe_file(file_version=(1, 16, 300, 0)))
+        os.makedirs(os.path.join(game, "Data"))
+        return game
+
+    def test_json_says_folder_missing(self):
+        code, out = run("dlls", "--json", "--game", self.make_game())
+        rep = json.loads(out)
+        self.assertEqual(rep["pluginsFolder"], "missing")
+        self.assertIn("plugins", rep)  # existing keys stay
+        folder = os.path.join(self.p("Starfield"), "Data", "SFSE", "Plugins")
+        write(os.path.join(folder, "Helper.dll"), mk.pe_file())
+        self.assertEqual(json.loads(run("dlls", "--json", "--game", self.p("Starfield"))[1])["pluginsFolder"], "read")
+        dll = self.p("x", "Helper.dll")
+        write(dll, mk.pe_file())
+        self.assertEqual(json.loads(run("dlls", "--json", "--game", self.p("Starfield"), dll)[1])["pluginsFolder"],
+                         "not used")
+
+    def test_text_says_what_was_checked(self):
+        code, out = run("dlls", "--game", self.make_game())
+        self.assertIn("No SFSE plugins folder", out)
+        self.assertNotIn("NOT FOUND in the folders checked", out)
+        self.assertIn("Address Library: versionlib-1-16-300-0.bin not looked for", out)
+        result = [l for l in out.splitlines() if l.startswith("RESULT:")][0]
+        self.assertNotIn("wait for an update", result)
+        self.assertIn("no SFSE plugins folder", result)
+
+
+class TestFingerprintWarningWithData(Temp):
+    def test_warning_does_not_ask_for_data_when_given(self):
+        mod = self.p("src", "OutMod.esm")
+        write(mod, mk.plugin(0x1, ["Starfield.esm", "NoSuchMaster.esm"], [
+            mk.group("GLOB", [mk.glob(0x01000802, "OM_Glob", 0)])]))
+        empty = self.p("EmptyData")
+        os.makedirs(empty)
+        code, out = run("fingerprint", mod, "--data", empty)
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARNING: these masters weren", out)
+        self.assertNotIn("give the game's Data folder", out)
+        self.assertIn("check that --data", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
