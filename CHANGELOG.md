@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.4 (unreleased)
+
+### What's new
+
+`dlls --json` has a new key, `pluginsFolder`: `"missing"` (the game has no `Data\SFSE\Plugins` folder), `"read"` (the game's folder was read) or `"not used"` (you gave paths). Existing output lines and JSON keys stay as they were.
+
+`--log` and `-o` now refuse a path that names a plugin, archive or program file, a folder, a name with a colon, or one of the input files, so a typo can't overwrite something that matters. A JSON file that can't be read is reported with its name instead of an unexpected error. The tool now runs five shared test sets of damaged files, output paths and odd text. Two limits they found are in README "Known limits".
+
+### Fixed
+
+With no SFSE plugins folder, the Address Library line says it was not looked for, and the RESULT line says no plugins were checked, instead of claiming a result. `fingerprint` names `--data` in its warning when you gave it. The release job in CI can be rerun safely and never replaces a file already published.
+
+### Example
+
+This run checks a made-up game folder that has no SFSE plugins folder:
+
+    > .\sf-patch-day.cmd dlls --game D:\Games\Starfield --game-version 1.16.244
+    ...
+    No DLLs to check.
+
+    RESULT: no SFSE plugins folder, so no plugins were checked (no DLLs)
+
+With `--json` the report also holds `"pluginsFolder": "missing"`.
+
 ## 0.5.3 (2026-11-27)
 
 ### Fixed

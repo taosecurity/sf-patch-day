@@ -21,7 +21,7 @@ shortened):
 
 ```
 > .\sf-patch-day.cmd dlls
-sf-patch-day 0.5.3 dlls
+sf-patch-day 0.5.4 dlls
 Game version: 1.16.244 (read from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Starfield.exe)
 SFSE: 0.2.21 for this game version found (sfse_1_16_244.dll)
 Address Library: versionlib-1-16-244-0.bin found (C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\SFSE\Plugins)
@@ -82,7 +82,7 @@ This tool was built with [Claude Code](https://claude.com/claude-code).
 - [Where things are: Steam, Game Pass, MO2 and Vortex](#where-things-are-steam-game-pass-mo2-and-vortex)
 - [Exit codes](#exit-codes)
 - [Logs](#logs)
-- [Limits](#limits)
+- [Known limits](#known-limits)
 - [Found a mistake?](#found-a-mistake)
 - [Credits and license](#credits-and-license)
 
@@ -94,13 +94,13 @@ needs Python 3.9 or newer.
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the
    installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type
    `python --version`. It should print a version number.
-2. Download `sf-patch-day-0.5.3.zip` and its `.sha256` file from the
+2. Download `sf-patch-day-0.5.4.zip` and its `.sha256` file from the
    [releases page](https://github.com/taosecurity/sf-patch-day/releases) and unzip the zip anywhere. If you want
-   to check the download, run `certutil -hashfile sf-patch-day-0.5.3.zip SHA256` (on Linux,
-   `sha256sum sf-patch-day-0.5.3.zip`) and compare the result with the `.sha256` file.
+   to check the download, run `certutil -hashfile sf-patch-day-0.5.4.zip SHA256` (on Linux,
+   `sha256sum sf-patch-day-0.5.4.zip`) and compare the result with the `.sha256` file.
 3. Open the unzipped folder in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
    Command Prompt window opens in that folder, ready for the commands in this README.
-4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.5.3`.
+4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.5.4`.
 
 `.\sf-patch-day.cmd` works in both Command Prompt and PowerShell. It only starts `python -I sf-patch-day.py` with the
 options you give it, so on Linux type `python3 -I sf-patch-day.py` instead. To check the install
@@ -173,7 +173,7 @@ author names changed, output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls --game-version 1.16.250
-sf-patch-day 0.5.3 dlls
+sf-patch-day 0.5.4 dlls
 Game version: 1.16.250 (given with --game-version)
 SFSE: NOT FOUND for this game version (sfse_1_16_250.dll is missing). Every SFSE plugin waits for an SFSE update from its authors.
 Address Library: versionlib-1-16-250-0.bin NOT FOUND in the folders checked (plugins that use it wait for its update)
@@ -551,7 +551,8 @@ Without `--game` or `--data`, sf-patch-day looks for the game in this order:
    `steamapps\libraryfolders.vdf`, as `<library>\steamapps\common\Starfield`. On Linux: `~/.steam/steam`,
    `~/.local/share/Steam` and the Flatpak Steam folder.
 2. **Game Pass:** `<drive>:\XboxGames\Starfield\Content` on every drive. SFSE doesn't support the Game Pass
-   version, so `dlls` says so. `drift` works normally.
+   version, so `dlls` says so. `drift` works normally. On Game Pass give `--game-version` to `dlls`,
+   because sf-patch-day can't read the version from the Game Pass program file.
 
 Vortex keeps mods in its staging folder and deploys them into Data. MO2 never copies them there. It keeps them in its own
 folders and shows them only to programs it starts:
@@ -590,12 +591,12 @@ Add `--verbose` to write a troubleshooting log to the screen (stderr), or `--log
 records what was read (files, versions, flags), each decision and why, and the full error on a crash. It ends with
 the run's exit code. Nothing is logged unless you ask. Include the log when you report a problem.
 
-## Limits
+## Known limits
 
 - `dlls` applies SFSE's own loading rule. A plugin that passes it can still misbehave if the update changed the
   game code it patches, and only its author can say. "MAY FAIL" plugins need a test.
 - It doesn't judge DLLs without SFSE version data (ASI plugins, proxy DLLs).
-- Risk evidence lists imports: it shows what a DLL can call, not what it does, and a DLL can load code at run time without importing anything unusual.
+- Risk evidence is the read-only check for risky DLLs: it lists imports, so it shows what a DLL can call, not what it does, and a DLL can load code at run time without importing anything unusual.
 - "No pattern-scan signs" means no text signs were found, not proof: a scanner that stores its patterns as byte arrays leaves none.
 - The framework line reads text left in the DLL. A stripped, packed or obfuscated DLL gives "can't tell", and so
   does a plain-SFSE plugin that compiled none of SFSE's source paths in. The counts are evidence, not a license or
@@ -606,6 +607,14 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
 - `creations` can only show what changed between two copies of the catalog: it needs a copy saved before the
   update. It reads only the catalog, not the Creations' own files.
 - It doesn't download updates, and it doesn't turn plugins off for you.
+- `--log` and `-o` refuse a path that names a plugin, archive or program file, a folder, a name with a colon, or one of
+  the input files. Give a new `.txt`, `.log` or `.json` name instead.
+- A Windows long-path prefix (`\\?\`) is not treated as the same folder as the plain spelling, so the check that
+  stops a write into the game folder can miss it.
+- On Linux, when two folders differ only in letter case (`Data/SFSE/Plugins` and `Data/sfse/Plugins`),
+  sf-patch-day uses the first in name order and does not name both.
+- A baseline edited by hand with a wrong-type value, or a master entry with a missing field, can end in
+  "unexpected error" with exit 3. sf-patch-day never writes such a baseline.
 
 ## Found a mistake?
 

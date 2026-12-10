@@ -28,8 +28,8 @@ Don't use it to edit plugins, turn mods on or off, or download anything. It does
 ## 3. Install
 
 1. Download `sf-patch-day-<version>.zip` and its `.sha256` from https://github.com/taosecurity/sf-patch-day/releases.
-2. Check the hash: `certutil -hashfile sf-patch-day-0.5.3.zip SHA256` (Windows) or
-   `sha256sum sf-patch-day-0.5.3.zip` (Linux). It must match the `.sha256` file.
+2. Check the hash: `certutil -hashfile sf-patch-day-0.5.4.zip SHA256` (Windows) or
+   `sha256sum sf-patch-day-0.5.4.zip` (Linux). It must match the `.sha256` file.
 3. Unzip it. The folder holds `sf-patch-day.py`, `sf-patch-day.cmd` and `sf_patch_day\`.
 4. Optional: unzip sf-pex-tools 0.1.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
 
@@ -43,7 +43,7 @@ python -I tests/test_shared_cases.py
 ```
 
 It must end with `OK` (some tests say `skipped` when sf-pex-tools isn't installed; that's fine). Then
-`python -I sf-patch-day.py --version` prints `sf-patch-day 0.5.3`.
+`python -I sf-patch-day.py --version` prints `sf-patch-day 0.5.4`.
 
 ## 5. Common tasks
 
@@ -130,7 +130,11 @@ is added.
 - Risk evidence is imports only (what a DLL can call), and "no pattern-scan signs" is not proof of fixed addresses.
 - The framework comes from text left in the DLL (and a same-name PDB beside it). A stripped or packed DLL, or a
   plain-SFSE plugin with no SFSE source paths compiled in, gives "can't tell": report that as it is, never guess.
-- SFSE doesn't support the Game Pass version of Starfield; dlls says so on Game Pass installs.
+- SFSE doesn't support the Game Pass version of Starfield; dlls says so on Game Pass installs. There, give
+  `--game-version`: the Game Pass program file can't be read for its version.
+- `--log` and `-o` refuse plugin, archive and program names, folders, colon names and input files. A long-path
+  prefix (`\\?\`) can slip past the game-folder write check. On Linux, folders that differ only in case
+  are not both named (the first in name order is used).
 - drift sees only what the mods file lists. init reads the mod's scripts only with sf-pex-tools, and can't see
   quests or stage numbers worked out while the game runs, or calls made through another object's functions. A
   mod's changed copy of a master script counts as the mod's own; the mod is never listed as its own master.
