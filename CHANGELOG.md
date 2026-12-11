@@ -4,15 +4,15 @@
 
 ### What's new
 
-A new command, `scan`, checks any downloaded Windows program or DLL, not only SFSE plugins, without running it. For
-each file it says what it is (native, .NET, a .NET launcher or single-file app, PyInstaller, an NSIS or Inno Setup
-installer, a self-extracting archive, UPX or another packer, Go, or an SFSE plugin). It says whether the file has an
-embedded signature, who the signature names, and whether Windows accepts it. Windows checks it offline, with
-revocation checks off and certificates from the PC's cache only. It lists what the file imports, with the same risk
-evidence as `dlls`, and its signs of going online: network imports, web addresses, host names and IP addresses in
-its text, network names it doesn't import, .NET network names, and, for PyInstaller programs, the app's entry
-scripts and the web addresses and network names in them. A PyInstaller program's contents are read in memory and
-never unpacked to disk or run. `--json`, `--show-strings` and `--list-bundle` give more detail.
+A new command, `scan`, checks any downloaded Windows program or DLL, not only SFSE plugins, without running it. For each file it reports:
+
+- **What it is:** native, .NET, a .NET launcher or single-file app, PyInstaller, an NSIS or Inno Setup installer, a self-extracting archive, UPX or another packer, Go, or an SFSE plugin.
+- **Whether it's signed:** the embedded signature, the name it gives, and whether Windows accepts it. Windows checks it offline. The name is shown as confirmed only when Windows accepts the signature.
+- **What it imports:** each DLL with its function count, and the same risk evidence as `dlls`.
+- **Signs of going online:** network imports, web addresses, host names and IP addresses in its text, network names it doesn't import, and .NET network names.
+- **For PyInstaller programs:** the app's entry scripts, the packages bundled, and the web addresses and network names in the app's own scripts. The contents are read in memory, never unpacked to disk or run.
+
+`--json`, `--show-strings` and `--list-bundle` give more detail. Everything it reports is evidence, not a verdict.
 
 ### Changed
 
