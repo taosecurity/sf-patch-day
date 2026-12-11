@@ -115,7 +115,8 @@ class TestSigner(unittest.TestCase):
             path = os.path.join(d, "x.exe")
             with open(path, "wb") as f:
                 f.write(mk.signed_pe(mk.pe_file()))
-            word, meaning, code = sign.verify(path)
+            word, meaning, code, who = sign.verify(path)
+            self.assertIsNone(who)
             self.assertNotEqual(word, "valid")
             self.assertNotEqual(code, 0)
         finally:
@@ -372,6 +373,17 @@ class TestScanReport(Temp):
         self.assertEqual(f["text"]["dotnet_names"], [])
         self.assertIn("bundled inside wasn't read", " ".join(f["how_sure"]))
         self.assertNotIn(".NET network names", f["network_signs"])
+        # (code review round 3) never "none found" for code that wasn't checked
+        code, text = run("scan", path)
+        self.assertIn("network signs: none found in the launcher; the .NET code bundled inside wasn't checked", text)
+
+    def test_folder_with_no_programs(self):
+        os.makedirs(os.path.join(self.tmp, "docs"))
+        with open(os.path.join(self.tmp, "docs", "readme.txt"), "w") as f:
+            f.write("hello")
+        code, text = run("scan", os.path.join(self.tmp, "docs"))
+        self.assertEqual(code, 3)
+        self.assertIn("RESULT: CANNOT CHECK (no .exe or .dll files found in what was given)", text)
 
     def test_harmless_addresses_cant_crowd_out_or_hide(self):
         # (code review round 2, 0.6.0) 500 harmless addresses filled the list before the real one; a bare host was
@@ -426,6 +438,32 @@ class TestScanReport(Temp):
                       "(not confirmed)", text)
         f = self.scan_json(os.path.join(self.tmp, "c.zip"))[1]["files"][0]
         self.assertFalse(f["signature"]["signer_confirmed"])
+
+    def test_valid_shows_only_the_name_windows_checked(self):
+        # (security review round 2, 0.6.0) a padded serial let our own reader pick a look-alike certificate while
+        # Windows checked the real one, so a made-up name appeared next to "valid". The name shown with "valid"
+        # now comes from Windows; without it, the file's own claim is labelled not confirmed.
+        path = self.put("s.exe", mk.signed_pe(mk.pe_file()))  # its certificate says "Made-Up Signer"
+        real = sign.verify
+        try:
+            sign.verify = lambda p: ("valid", "ok", 0, {"subject": "Real Signer", "organization": "Real Org",
+                                                         "issuer": "Real CA"})
+            code, text = run("scan", path)
+            self.assertIn("signed: yes, by Real Signer (Real Org), issued by Real CA; valid", text)
+            self.assertNotIn("Made-Up Signer", text)
+            sign.verify = lambda p: ("valid", "ok", 0, None)
+            code, text = run("scan", path)
+            self.assertIn("claims to be from Made-Up Signer (Made-Up Org)", text)
+            self.assertIn("(not confirmed)", text)
+        finally:
+            sign.verify = real
+
+    @unittest.skipUnless(WINDOWS and os.path.isfile(sys.executable), "Windows' own check")
+    def test_windows_names_a_real_signer(self):
+        result = sign.verify(sys.executable)
+        if result[0] != "valid":
+            self.skipTest("this Python isn't signed")
+        self.assertTrue(result[3]["subject"])
 
     def test_help_and_no_paths(self):
         code, _ = run("scan")

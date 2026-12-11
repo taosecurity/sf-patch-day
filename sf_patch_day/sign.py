@@ -75,6 +75,7 @@ def _children(b, start, end):
 
 OID_SIGNED_DATA = bytes.fromhex("2a864886f70d010702")
 OID_CN, OID_O = bytes.fromhex("550403"), bytes.fromhex("55040a")
+OID_O_TEXT = b"2.5.4.10"  # the organization name, for Windows
 
 
 def _name(b, start, end):
@@ -157,8 +158,9 @@ def signer(blob):
 
 # ---- Windows' own check ----------------------------------------------------------------------------------------
 def verify(path):
-    """(status word, plain-language meaning, code) from WinVerifyTrust for a file on disk, or None when this isn't
-    Windows. Offline: no revocation check, certificate fetches from the local cache only."""
+    """(status word, plain-language meaning, code, signer) from WinVerifyTrust for a file on disk, or None when this
+    isn't Windows. Offline: no revocation check, certificate fetches from the local cache only. signer is
+    {'subject', 'organization', 'issuer'} read by Windows from the certificate it checked, or None."""
     if sys.platform != "win32":
         return None
     import ctypes
@@ -199,11 +201,57 @@ def verify(path):
     wd.dwStateAction = WTD_STATEACTION_VERIFY
     wd.dwProvFlags = WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL
     no_window = wintypes.HWND(-1)  # INVALID_HANDLE_VALUE: no interactive user, so no prompt can appear
+    who = None
     try:
         code = wvt(no_window, ctypes.byref(action), ctypes.byref(wd)) & 0xFFFFFFFF
+        if code == 0:
+            who = _checked_signer(wintrust, wd.hWVTStateData)
     finally:
         wd.dwStateAction = WTD_STATEACTION_CLOSE
         wvt(no_window, ctypes.byref(action), ctypes.byref(wd))
     word, meaning = RESULTS.get(code, ("not trusted", f"Windows refused the signature (code {code:#010x})"))
-    log.info("sign", f"WinVerifyTrust {path}: {code:#010x} ({word})")
-    return word, meaning, code
+    log.info("sign", f"WinVerifyTrust {path}: {code:#010x} ({word}); signer checked by Windows: {who}")
+    return word, meaning, code, who
+
+
+def _checked_signer(wintrust, state):
+    """Names from the signer certificate WinVerifyTrust itself checked (its state data, before the close), so the
+    name shown with 'valid' never comes from our own reading of the file's certificates."""
+    import ctypes
+    from ctypes import wintypes
+
+    class CRYPT_PROVIDER_CERT(ctypes.Structure):
+        _fields_ = [("cbStruct", wintypes.DWORD), ("pCert", ctypes.c_void_p)]
+
+    class CRYPT_PROVIDER_SGNR(ctypes.Structure):
+        _fields_ = [("cbStruct", wintypes.DWORD), ("sftVerifyAsOf", wintypes.FILETIME),
+                    ("csCertChain", wintypes.DWORD), ("pasCertChain", ctypes.POINTER(CRYPT_PROVIDER_CERT))]
+
+    prov_data = wintrust.WTHelperProvDataFromStateData
+    prov_data.argtypes, prov_data.restype = [wintypes.HANDLE], ctypes.c_void_p
+    get_signer = wintrust.WTHelperGetProvSignerFromChain
+    get_signer.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    get_signer.restype = ctypes.POINTER(CRYPT_PROVIDER_SGNR)
+    crypt32 = ctypes.WinDLL("crypt32")
+    name = crypt32.CertGetNameStringW
+    name.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.LPWSTR,
+                     wintypes.DWORD]
+    name.restype = wintypes.DWORD
+    CERT_NAME_SIMPLE_DISPLAY_TYPE, CERT_NAME_ATTR_TYPE, CERT_NAME_ISSUER_FLAG = 4, 3, 1
+
+    def get(cert, kind, flags=0, para=None):
+        buf = ctypes.create_unicode_buffer(MAX_NAME + 1)
+        n = name(cert, kind, flags, para, buf, MAX_NAME + 1)
+        return buf.value if n > 1 else None
+
+    prov = prov_data(state) if state else None
+    sgnr = get_signer(prov, 0, False, 0) if prov else None
+    if not sgnr or not sgnr.contents.csCertChain or not sgnr.contents.pasCertChain:
+        return None
+    cert = sgnr.contents.pasCertChain[0].pCert
+    if not cert:
+        return None
+    org_oid = ctypes.c_char_p(OID_O_TEXT)
+    return {"subject": get(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE),
+            "organization": get(cert, CERT_NAME_ATTR_TYPE, 0, ctypes.cast(org_oid, ctypes.c_void_p)),
+            "issuer": get(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, CERT_NAME_ISSUER_FLAG)}

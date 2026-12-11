@@ -22,7 +22,6 @@ from . import dlls, log, pe, pyinst, risk, sign
 KINDS_OF_FILE = (".exe", ".dll")
 SHOWN = 15            # addresses shown per list in the text report (all of them with --show-strings)
 MAX_FOUND = 500       # addresses kept per list (JSON too)
-MAX_SEEN = 50000      # distinct matches looked at per list
 MAX_CERT_TABLE = 4 * 1024 * 1024
 ENTROPY_SAMPLE = 1024 * 1024
 ENTROPY_PACKED = 7.2  # bits per byte; normal code is about 6, compressed or encrypted data close to 8
@@ -178,7 +177,7 @@ def what_it_is(p):
 def signature(p, data, item):
     ct = p.certificate_table()
     out = {"embedded": bool(ct), "signer": None, "organization": None, "issuer": None, "status": None,
-           "meaning": None}
+           "meaning": None, "ambiguous": False}
     if not ct:
         out["status"], out["meaning"] = "unsigned", ("no embedded signature (Windows signs its own files through "
                                                      "catalogs, which this check doesn't read)")
@@ -195,10 +194,14 @@ def signature(p, data, item):
         if result is None:
             out["status"], out["meaning"] = "not checked", "signed, not checked (only Windows can check it)"
         else:
-            out["status"], out["meaning"], code = result
+            out["status"], out["meaning"], code, checked = result
             out["code"] = f"{code:#010x}"
+            if checked and checked["subject"]:  # Windows' own reading of the certificate it checked
+                out["signer"], out["organization"], out["issuer"] = (checked["subject"], checked["organization"],
+                                                                     checked["issuer"])
+                out["signer_from_windows"] = True
     # The name is Windows-backed only when Windows accepted the signature; otherwise it's what the file claims.
-    out["signer_confirmed"] = out["status"] == "valid" and bool(out["signer"])
+    out["signer_confirmed"] = out["status"] == "valid" and bool(out.get("signer_from_windows"))
     return out
 
 
@@ -212,14 +215,12 @@ def _matches(rx, data, ranges):
 
 def _find(rx, data, ranges, wide=False, limit=MAX_FOUND, keep=None):
     """Distinct matches, up to limit; keep(text) filters before the limit counts, so filtered-out text can't push
-    real finds past it. At most MAX_SEEN distinct matches are looked at."""
+    real finds past it."""
     out, seen = [], set()
     for m in _matches(rx, data, ranges):
         text = (m.group(1) if rx.groups else m.group()).decode("utf-16-le" if wide else "ascii", "replace")
         if text in seen:
             continue
-        if len(seen) >= MAX_SEEN:
-            break
         seen.add(text)
         if keep is None or keep(text):
             out.append(text)
@@ -414,13 +415,13 @@ def text_report(rep, show_strings=False, list_bundle=False):
         s = r["signature"]
         if s["embedded"]:
             org = f" ({s['organization']})" if s["organization"] and s["organization"] != s["signer"] else ""
-            if s.get("ambiguous"):
+            if s["signer_confirmed"]:  # the name Windows read from the certificate it checked
+                who = f"by {s['signer']}{org}, issued by {s['issuer'] or 'unknown'}"
+            elif s.get("ambiguous"):
                 who = ("no name shown: more than one certificate in it claims to be the signer's (a sign the "
                        "signature was tampered with)")
             elif not s["signer"]:
                 who = "signer's name can't be read"
-            elif s["status"] == "valid":
-                who = f"by {s['signer']}{org}, issued by {s['issuer'] or 'unknown'}"
             else:  # Windows didn't accept it, or didn't check it: the name is only what the file says
                 who = f"claims to be from {s['signer']}{org}, issued by {s['issuer'] or 'unknown'} (not confirmed)"
             lines.append(f"  signed: yes, {who}; {s['status']}: {s['meaning']}")
@@ -452,7 +453,10 @@ def text_report(rep, show_strings=False, list_bundle=False):
         if b:
             lines += _bundle_lines(b, show_strings, list_bundle)
         signs = r["network_signs"]
-        if not signs:
+        unread = any(b["key"] == "dotnet_bundle" for b in r["built_with"])
+        if not signs and unread:
+            lines.append("  network signs: none found in the launcher; the .NET code bundled inside wasn't checked")
+        elif not signs:
             lines.append("  network signs: none found")
         elif signs == ["web addresses"]:
             lines.append("  network signs: web addresses only (often a home page or help link; nothing else points "
@@ -466,7 +470,9 @@ def text_report(rep, show_strings=False, list_bundle=False):
     lines.append("")
     lines.append(f"Read {sm['read']} of {sm['files']} program file(s): {sm['network_signs']} with network signs, "
                  f"{sm['signed']} signed ({sm['valid']} valid on this PC).")
-    if not sm["read"]:
+    if not sm["files"] and not rep["problems"]:
+        lines.append("RESULT: CANNOT CHECK (no .exe or .dll files found in what was given)")
+    elif not sm["read"]:
         lines.append("RESULT: CANNOT CHECK (no program file could be read; see the lines above)")
     else:
         word = "SCANNED" if rep["exit"] == 0 else "SCANNED WITH PROBLEMS"
