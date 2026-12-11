@@ -13,8 +13,9 @@ import hashlib
 import math
 import os
 import re
-import sys
+import struct
 import zipfile
+import zlib
 
 from . import dlls, log, pe, pyinst, risk, sign
 
@@ -37,14 +38,27 @@ IP = re.compile(rb"(?<![0-9.])((?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?:\.(?:25[0
 # (console.info), so they're left out.
 HOST = re.compile(rb"(?<![A-Za-z0-9._/@-])((?:[a-z0-9][a-z0-9-]{0,62}\.)+(?:com|net|org|io|dev|gg|xyz|cloud|ru|cn|"
                   rb"de|uk))(?![A-Za-z0-9.-])")
-HARMLESS = re.compile(
-    r"^(?:(?:https?|ftp)://)?(?:[^/]*\.)?(?:w3\.org|schemas\.microsoft\.com|schemas\.openxmlformats\.org|"
-    r"ns\.adobe\.com|purl\.org|xml\.org|xmlsoap\.org|digicert\.com|verisign\.com|symcb\.com|symcd\.com|"
-    r"symantec\.com|thawte\.com|globalsign\.(?:com|net)|sectigo\.com|usertrust\.com|comodoca\.com|entrust\.net|"
-    r"godaddy\.com|letsencrypt\.org|identrust\.com|ocsp\.[a-z0-9.-]+|crl\d?\.[a-z0-9.-]+|opensource\.org|gnu\.org|"
-    r"fsf\.org|unicode\.org|example\.(?:com|org|net)|apache\.org|mozilla\.org/MPL|creativecommons\.org)"
-    r"(?:[/:?#]|$)|^https?://www\.microsoft\.com/pki|^https?://go\.microsoft\.com/fwlink|^https?://aka\.ms/dotnet",
-    re.I)
+# Certificate, schema and license sites: a program names them without going online. Matched on the real host name
+# only (the host itself or one of its subdomains), never on text elsewhere in the address.
+HARMLESS_HOSTS = ("w3.org", "schemas.microsoft.com", "schemas.openxmlformats.org", "ns.adobe.com", "purl.org",
+                  "xml.org", "xmlsoap.org", "digicert.com", "verisign.com", "symcb.com", "symcd.com", "symantec.com",
+                  "thawte.com", "globalsign.com", "globalsign.net", "sectigo.com", "usertrust.com", "comodoca.com",
+                  "entrust.net", "godaddy.com", "letsencrypt.org", "lencr.org", "identrust.com", "opensource.org",
+                  "gnu.org", "fsf.org", "unicode.org", "example.com", "example.org", "example.net", "apache.org",
+                  "creativecommons.org")
+HARMLESS_PATHS = (("www.microsoft.com", "/pki"), ("go.microsoft.com", "/fwlink"), ("aka.ms", "/dotnet"))
+URL_PARTS = re.compile(r"^(?:[a-z]+://)?([^/?#@\\]*)(.*)$", re.I)
+
+
+def harmless(text):
+    """True for an address (or bare host name) on a certificate, schema or license site."""
+    m = URL_PARTS.match(text)
+    host, rest = m.group(1).split(":")[0].lower().rstrip("."), m.group(2)
+    if "@" in text.split("://", 1)[-1].split("/", 1)[0]:
+        return False  # user@host forms: the part before @ isn't the host
+    if any(host == h or host.endswith("." + h) for h in HARMLESS_HOSTS):
+        return True
+    return any(host == h and rest.lower().startswith(p) for h, p in HARMLESS_PATHS)
 NET_TEXT_NAMES = sorted({n for n in risk.NETWORK_FUNCS if len(n) >= 9 and not n.startswith("__")} |
                         set(risk.NETWORK_DLLS), key=len, reverse=True)
 NET_TEXT = re.compile(rb"(?<![A-Za-z0-9_])(" + b"|".join(re.escape(n.encode()) for n in NET_TEXT_NAMES) +
@@ -69,7 +83,8 @@ def collect(inputs):
                 for info in z.infolist():
                     if not info.is_dir() and info.filename.lower().endswith(KINDS_OF_FILE):
                         items.append(dlls.Item(f"{label_base} :: {info.filename}", zpath, info.filename))
-        except (zipfile.BadZipFile, OSError, ValueError, RuntimeError, NotImplementedError, EOFError) as e:
+        except (zipfile.BadZipFile, OSError, ValueError, struct.error, KeyError, RuntimeError, NotImplementedError,
+                EOFError, zlib.error) as e:
             problems.append((zpath, f"not a readable zip ({e})"))
 
     for path in inputs:
@@ -177,16 +192,12 @@ def signature(p, data, item):
         else:
             out["status"], out["meaning"], code = result
             out["code"] = f"{code:#010x}"
+    # The name is Windows-backed only when Windows accepted the signature; otherwise it's what the file claims.
+    out["signer_confirmed"] = out["status"] == "valid" and bool(out["signer"])
     return out
 
 
 NOTE_PATCH = "common in programs: changing the protection of its own memory"
-
-
-def _prefixes(host, mods):
-    """The bundled module names that host could be part of (same first part)."""
-    first = host.split(".")[0]
-    return [m for m in mods if m.split(".")[0] == first]
 
 
 def _matches(rx, data, ranges):
@@ -194,15 +205,27 @@ def _matches(rx, data, ranges):
         yield from rx.finditer(data, start, end)
 
 
-def _find(rx, data, ranges, wide=False, limit=MAX_FOUND):
-    out = []
+def _find(rx, data, ranges, wide=False, limit=MAX_FOUND, keep=None):
+    """Distinct matches, up to limit; keep(text) filters before the limit counts, so filtered-out text can't push
+    real finds past it."""
+    out, seen = [], set()
     for m in _matches(rx, data, ranges):
         text = (m.group(1) if rx.groups else m.group()).decode("utf-16-le" if wide else "ascii", "replace")
-        if text not in out:
+        if text in seen:
+            continue
+        seen.add(text)
+        if keep is None or keep(text):
             out.append(text)
             if len(out) >= limit:
                 break
     return out
+
+
+def _module_name(host, mods):
+    """True when host is a bundled Python module's dotted name, or the start of one (webview.platforms)."""
+    if host in mods:
+        return True
+    return any(m.startswith(host + ".") for m in mods)
 
 
 def _version_like(ip):
@@ -211,22 +234,25 @@ def _version_like(ip):
     return parts[0] == 0 or parts[3] == 0 and (parts[0] < 10 or parts[1] == 0) or ip == "255.255.255.255"
 
 
-def text_signs(data, imports, is_dotnet, skip=None):
+def text_signs(data, imports, is_dotnet, skip=None, modules=()):
     """Network signs in the file's text (ASCII and UTF-16). skip: (offset, size) of the certificate table, whose
-    certificate addresses (OCSP, CRL, the signer's web site) aren't the program's own."""
+    certificate addresses (OCSP, CRL, the signer's web site) aren't the program's own. modules: a PyInstaller
+    bundle's dotted module names, which look like host names. is_dotnet: look for .NET network names."""
     ranges = [(0, len(data))] if not skip else [(0, skip[0]), (skip[0] + skip[1], len(data))]
     urls = _find(URL_A, data, ranges) + [u for u in _find(URL_W, data, ranges, wide=True)]
     urls = list(dict.fromkeys(urls))[:MAX_FOUND]
-    harmless = [u for u in urls if HARMLESS.match(u)]
-    urls = [u for u in urls if not HARMLESS.match(u)]
-    in_urls = " ".join(urls + harmless).lower()
-    hosts = [h for h in _find(HOST, data, ranges) if h not in in_urls and not HARMLESS.match(h)]
-    ips = [i for i in _find(IP, data, ranges) if not _version_like(i)]
+    harmless_urls = [u for u in urls if harmless(u)]
+    urls = [u for u in urls if not harmless(u)]
+    in_urls = " ".join(urls + harmless_urls).lower()
+    mods = set(modules)
+    hosts = _find(HOST, data, ranges, keep=lambda h: h not in in_urls and not harmless(h)
+                  and not _module_name(h, mods))
+    ips = _find(IP, data, ranges, keep=lambda i: not _version_like(i))
     imported = {dll for dll, _f, _d in imports} | {f.lower() for _d, funcs, _x in imports for f in funcs}
     named = [n for n in dict.fromkeys(m.group(1).decode("ascii") for m in _matches(NET_TEXT, data, ranges))
              if n.lower() not in imported and n.lower().removesuffix(".dll") + ".dll" not in imported]
     dotnet = _find(DOTNET_NET, data, ranges, limit=40) if is_dotnet else []
-    return {"urls": urls, "harmless_urls": harmless, "hosts": hosts, "ips": ips, "named_not_imported": named[:40],
+    return {"urls": urls, "harmless_urls": harmless_urls, "hosts": hosts, "ips": ips, "named_not_imported": named[:40],
             "dotnet_names": dotnet}
 
 
@@ -260,29 +286,30 @@ def scan_one(item):
         r["exports"] = {"count": len(exports), "names": exports[:200]}
         if r["risk"]["code_patching"]["note"] == risk.NOTE_PATCH:
             r["risk"]["code_patching"]["note"] = NOTE_PATCH
-        r["text"] = text_signs(data, entries, p.is_dotnet(), p.certificate_table())
         cookie = pyinst.find(data, overlay)
-        r["pyinstaller"] = None
+        r["pyinstaller"], modules = None, ()
         if cookie is not None:
             try:
                 r["pyinstaller"] = pyinst.summarize(data, cookie)
-                # Dotted module names (webview.platforms.android.app) look like host names: drop them.
-                mods = set(r["pyinstaller"].pop("module_names"))
-                r["text"]["hosts"] = [h for h in r["text"]["hosts"]
-                                      if not any(h == m or h.startswith(m + ".") or m.startswith(h + ".")
-                                                 for m in _prefixes(h, mods))]
+                # Dotted module names (webview.platforms.android) look like host names: left out of the hosts.
+                modules = r["pyinstaller"].pop("module_names")
                 r["built_with"].append({"key": "pyinstaller", "text": f"PyInstaller (Python "
                                         f"{r['pyinstaller']['python']}): the app is Python code bundled inside, so "
                                         f"the native imports describe Python, not the app"})
-            except pyinst.BundleError as e:
-                r["built_with"].append({"key": "pyinstaller", "text": f"PyInstaller, but its contents can't be "
-                                                                      f"read ({e})"})
+            except (pyinst.BundleError, TypeError, struct.error, IndexError) as e:
+                r["built_with"].append({"key": "pyinstaller_unreadable", "text": f"PyInstaller, but its contents "
+                                                                               f"can't be read ({e})"})
+        # A .NET single-file app keeps its .NET code, names included, inside the launcher.
+        dotnet_text = p.is_dotnet() or any(b["key"] == "dotnet_bundle" for b in r["built_with"])
+        r["text"] = text_signs(data, entries, dotnet_text, p.certificate_table(), modules)
         return r
 
     try:
-        out.update(dlls._with_bytes(item, read))
+        out.update(dlls._with_bytes(item, read, what="a file read from a zip"))
+    # zipfile can also raise zlib.error and struct.error on cut-off or damaged data: this file is unreadable, the
+    # rest of the run goes on.
     except (pe.PEError, OSError, ValueError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError,
-            KeyError) as e:
+            KeyError, zlib.error, struct.error) as e:
         out["error"] = str(e) if isinstance(e, pe.PEError) else f"{item.label}: can't be read ({e})"
         log.info("scan", out["error"])
         return out
@@ -320,6 +347,8 @@ def how_sure(r):
         notes.append("packed: the imports and text read here may hide what it really does")
     if keys & {"nsis", "inno", "7z_sfx", "zip_sfx"}:
         notes.append("an installer or archive: scan the files it installs too")
+    if "pyinstaller_unreadable" in keys:
+        notes.append("PyInstaller, but its contents couldn't be read: the app's code wasn't checked")
     if "pyinstaller" in keys:
         notes.append("PyInstaller: only the app's own scripts and module names were read, not decompiled")
     if keys & {"dotnet", "dotnet_bundle"}:
@@ -369,10 +398,14 @@ def text_report(rep, show_strings=False, list_bundle=False):
             lines.append(f"    - {b}")
         s = r["signature"]
         if s["embedded"]:
-            who = s["signer"] or "signer's name can't be read"
             org = f" ({s['organization']})" if s["organization"] and s["organization"] != s["signer"] else ""
-            lines.append(f"  signed: yes, by {who}{org}, issued by {s['issuer'] or 'unknown'}; {s['status']}: "
-                         f"{s['meaning']}")
+            if not s["signer"]:
+                who = "signer's name can't be read"
+            elif s["status"] == "valid":
+                who = f"by {s['signer']}{org}, issued by {s['issuer'] or 'unknown'}"
+            else:  # Windows didn't accept it, or didn't check it: the name is only what the file says
+                who = f"claims to be from {s['signer']}{org}, issued by {s['issuer'] or 'unknown'} (not confirmed)"
+            lines.append(f"  signed: yes, {who}; {s['status']}: {s['meaning']}")
         else:
             lines.append(f"  signed: no, {s['meaning']}")
         im = r["imports"]

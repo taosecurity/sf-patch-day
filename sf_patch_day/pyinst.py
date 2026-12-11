@@ -178,7 +178,11 @@ class _M:
             v = {}
             while self.b[self.i:self.i + 1] != b"0":
                 k = self.read(depth + 1)
-                v[k if not isinstance(k, list) else tuple(k)] = self.read(depth + 1)
+                try:
+                    hash(k)
+                except TypeError:
+                    raise BundleError("a module list key that can't be a key")
+                v[k] = self.read(depth + 1)
             self.i += 1
         elif t == "r":
             n = self._i32()
@@ -200,6 +204,8 @@ def read_pyz(blob):
     if not 12 <= tocpos < len(blob):
         raise BundleError("the PYZ module list points outside the archive")
     toc = _M(blob[tocpos:]).read()
+    if not isinstance(toc, (dict, list, tuple)):
+        raise BundleError("the PYZ module list isn't a list")
     items = toc.items() if isinstance(toc, dict) else toc
     out = []
     for item in items:
@@ -212,9 +218,14 @@ def read_pyz(blob):
 
 
 # ---- the summary ---------------------------------------------------------------------------------------------
-STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | {"__main__", "_pyi_rth_utils", "pyimod01_archive",
-                                                               "pyimod02_importers", "pyimod03_ctypes",
-                                                               "pyimod04_pywin32"}
+# The scanning Python's own list, plus modules that newer Pythons removed (a bundle built on an older Python still
+# carries them), plus PyInstaller's own.
+REMOVED_STDLIB = {"distutils", "asyncore", "asynchat", "imp", "smtpd", "aifc", "audioop", "cgi", "cgitb", "chunk",
+                  "crypt", "imghdr", "mailcap", "msilib", "nis", "nntplib", "ossaudiodev", "pipes", "sndhdr", "spwd",
+                  "sunau", "telnetlib", "uu", "xdrlib", "lib2to3", "_bootlocale", "binhex", "formatter",
+                  "parser", "symbol", "macpath", "dummy_threading", "_dummy_thread"}
+STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | REMOVED_STDLIB | {
+    "__main__", "_pyi_rth_utils", "pyimod01_archive", "pyimod02_importers", "pyimod03_ctypes", "pyimod04_pywin32"}
 URL = re.compile(rb"(?:https?|ftp|wss?)://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{3,200}")
 
 

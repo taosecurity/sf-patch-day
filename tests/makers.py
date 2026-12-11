@@ -191,13 +191,19 @@ def _der_name(cn, org=None):
     return der(0x30, rdn(b"\x55\x04\x03", cn), *([rdn(b"\x55\x04\x0a", org)] if org else []))
 
 
-def signature_blob(signer="Made-Up Signer", org="Made-Up Org", issuer="Made-Up CA", serial=b"\x01\x23"):
-    """A WIN_CERTIFICATE holding a made-up PKCS#7 SignedData: one certificate and one signer, no real signature."""
+def _der_cert(signer, org, issuer, serial):
     tbs = der(0x30, der(0xA0, der(0x02, b"\x02")), der(0x02, serial), der(0x30), _der_name(issuer),
               der(0x30), _der_name(signer, org), der(0x30))
-    cert = der(0x30, tbs, der(0x30), der(0x03, b"\0"))
+    return der(0x30, tbs, der(0x30), der(0x03, b"\0"))
+
+
+def signature_blob(signer="Made-Up Signer", org="Made-Up Org", issuer="Made-Up CA", serial=b"\x01\x23",
+                   extra_certs=()):
+    """A WIN_CERTIFICATE holding a made-up PKCS#7 SignedData: one signer and its certificate, no real signature.
+    extra_certs: more (signer, org, issuer, serial) certificates, put before the signer's own (look-alikes)."""
+    certs = b"".join(_der_cert(*c) for c in extra_certs) + _der_cert(signer, org, issuer, serial)
     signer_info = der(0x30, der(0x02, b"\x01"), der(0x30, _der_name(issuer), der(0x02, serial)))
-    signed = der(0x30, der(0x02, b"\x01"), der(0x31), der(0x30, der(0x06, b"\x2b\x06\x01")), der(0xA0, cert),
+    signed = der(0x30, der(0x02, b"\x01"), der(0x31), der(0x30, der(0x06, b"\x2b\x06\x01")), der(0xA0, certs),
                  der(0x31, signer_info))
     content = der(0x30, der(0x06, bytes.fromhex("2a864886f70d010702")), der(0xA0, signed))
     blob = struct.pack("<IHH", 8 + len(content), 0x200, 2) + content

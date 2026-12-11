@@ -125,8 +125,9 @@ def collect(inputs):
     return items, al_files, problems
 
 
-def _with_bytes(item, fn):
-    """Calls fn(data) with the DLL's bytes (an mmap for files on disk)."""
+def _with_bytes(item, fn, what="a plugin DLL"):
+    """Calls fn(data) with the DLL's bytes (an mmap for files on disk). what: names the size limit in the message
+    for a zip member that's too big."""
     if item.member is None:
         if os.path.getsize(item.path) == 0:
             raise pe.PEError(f"{item.label}: empty file")
@@ -135,7 +136,8 @@ def _with_bytes(item, fn):
     with zipfile.ZipFile(item.path) as z:
         info = z.getinfo(item.member)
         if info.file_size > MAX_ZIP_MEMBER:
-            raise pe.PEError(f"{item.label}: {info.file_size // 1048576} MB, too big for a plugin DLL")
+            raise pe.PEError(f"{item.label}: {info.file_size // 1048576} MB, too big for {what} "
+                             f"({MAX_ZIP_MEMBER // 1048576} MB); unzip it and give the file itself")
         return fn(z.read(info))
 
 

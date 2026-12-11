@@ -94,6 +94,16 @@ class TestSigner(unittest.TestCase):
         bad = good.replace(b"\x02\x01\x05", b"\x02\x01\x06", 1)  # the certificate's serial only
         self.assertIsNone(sign.signer(bad))
 
+    def test_look_alike_certificates(self):
+        # (security review, 0.6.0) The certificate set isn't signed, so anyone can add a certificate with the
+        # signer's serial number. One with another issuer must not be named; two that both fit name no one.
+        fake = ("Big Famous Corp", "Big Famous Corp", "Famous CA", b"\x05")
+        blob = mk.signature_blob("Small Shop", "Small Shop", "Real CA", b"\x05", extra_certs=[fake])
+        self.assertEqual(sign.signer(blob)["subject"], "Small Shop")
+        twin = ("Big Famous Corp", "Big Famous Corp", "Real CA", b"\x05")
+        blob = mk.signature_blob("Small Shop", "Small Shop", "Real CA", b"\x05", extra_certs=[twin])
+        self.assertIsNone(sign.signer(blob))
+
     @unittest.skipUnless(WINDOWS, "Windows' own check")
     def test_made_up_signature_is_not_valid(self):
         d = tempfile.mkdtemp()
@@ -156,7 +166,10 @@ class TestPyInstaller(unittest.TestCase):
                     b"[" + struct.pack("<i", 10 ** 8),                          # a list longer than allowed
                     b"r" + struct.pack("<i", 5),                                # a reference to nothing
                     b"[" + struct.pack("<i", 1) + b"a" + struct.pack("<i", 10 ** 7),  # a name too long
-                    b"\x07"):                                                    # an unknown item type
+                    b"\x07",                                                     # an unknown item type
+                    b"i\x05\x00\x00\x00",                                        # not a list at all
+                    b"{[\x01\x00\x00\x00i\x01\x00\x00\x00i\x00\x00\x00\x000",     # a list as a dict key
+                    b"{)\x01[\x00\x00\x00\x00i\x00\x00\x00\x000"):              # a tuple holding a list as a key
             with self.assertRaises(pyinst.BundleError):
                 pyinst.read_pyz(mk.pyz([], toc_override=toc))
 
@@ -261,7 +274,7 @@ class TestScanReport(Temp):
 
     def test_pyinstaller_program(self):
         script = b"z" + bytes([len(URL)]) + URL + b"i"
-        path = self.put("py.exe", pyi_program(script, [("webview.platforms.android", b"x"), ("json", b"y")],
+        path = self.put("py.exe", pyi_program(script, [("webview.platforms.android.net", b"x"), ("json", b"y")],
                                               extra_entries=[], pyver=311))
         with open(path, "ab") as f:
             f.write(b"\0webview.platforms.android.net\0")  # a module name that looks like a host name
@@ -315,6 +328,75 @@ class TestScanReport(Temp):
         code, text = run("scan", path)
         self.assertEqual(code, 3)
         self.assertIn("RESULT: CANNOT CHECK", text)
+
+    def test_damaged_zip_member_is_one_unreadable_file(self):
+        # (code review, 0.6.0) cut-off deflate data raised zlib.error, which stopped the whole run.
+        exe = mk.pe_file(imports=PLAIN_IMPORTS)
+        zpath = os.path.join(self.tmp, "cut.zip")
+        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("a.exe", exe)
+            z.writestr("b.exe", exe + os.urandom(4096))
+        with open(zpath, "rb") as f:
+            raw = bytearray(f.read())
+        start = raw.find(b"b.exe") + len(b"b.exe")  # b.exe's data follows its local header name
+        raw[start + 20:start + 60] = os.urandom(40)
+        with open(zpath, "wb") as f:
+            f.write(raw)
+        code, rep = self.scan_json(zpath)
+        self.assertEqual(code, 3)
+        self.assertEqual([("error" in f) for f in rep["files"]], [False, True])
+
+    def test_harmless_list_needs_the_real_host(self):
+        # (code review, 0.6.0) any ocsp./crl. host, or a look-alike after ? or #, was hidden as harmless.
+        self.assertTrue(scan.harmless("http://ocsp.digicert.com/x"))
+        self.assertTrue(scan.harmless("http://www.w3.org/2000/svg"))
+        self.assertTrue(scan.harmless("https://www.microsoft.com/pkiops/crl/x.crl"))
+        for bad in ("http://ocsp.attacker.xyz/beacon", "http://evil.ru?.w3.org", "http://evil.ru#.w3.org",
+                    "http://w3.org@evil.ru/", "http://crl.evil.ru/", "http://notw3.org/", "https://aka.ms/evil"):
+            self.assertFalse(scan.harmless(bad), bad)
+        path = self.put("b.exe", mk.pe_file(extra=b"\0http://ocsp.attacker.xyz/beacon\0"))
+        f = self.scan_json(path)[1]["files"][0]
+        self.assertEqual(f["text"]["urls"], ["http://ocsp.attacker.xyz/beacon"])
+
+    def test_dotnet_single_file_names_searched(self):
+        # (code review, 0.6.0) a .NET single-file app's .NET names weren't looked for.
+        marker = struct.pack("<Q", 0x1234) + scan.DOTNET_BUNDLE
+        path = self.put("single.exe", mk.pe_file(imports=PLAIN_IMPORTS, extra=marker + b"\0HttpClient\0"))
+        f = self.scan_json(path)[1]["files"][0]
+        self.assertIn("dotnet_bundle", [b["key"] for b in f["built_with"]])
+        self.assertEqual(f["text"]["dotnet_names"], ["HttpClient"])
+
+    def test_module_name_hides_only_module_names(self):
+        # (code review, 0.6.0) a bundled module 'api' hid the host api.evil.ru.
+        path = self.put("m.exe", pyi_program(b"x", [("api", b"x"), ("webview.platforms.android", b"y")]))
+        with open(path, "ab") as f:
+            f.write(b"\0api.evil.ru\0webview.platforms\0")
+        f = self.scan_json(path)[1]["files"][0]
+        self.assertEqual(f["text"]["hosts"], ["api.evil.ru"])
+
+    def test_unreadable_bundle_not_called_read(self):
+        data = mk.pe_file() + mk.carchive([("s", "app", b"x", True)], toc_override=b"\xff" * 40)
+        f = self.scan_json(self.put("u.exe", data))[1]["files"][0]
+        self.assertIn("pyinstaller_unreadable", [b["key"] for b in f["built_with"]])
+        notes = " ".join(f["how_sure"])
+        self.assertIn("contents couldn't be read", notes)
+        self.assertNotIn("only the app's own scripts", notes)
+
+    def test_filtered_text_does_not_use_up_the_limit(self):
+        # (code review, 0.6.0) 500 version numbers came before a real address and filled the list.
+        versions = b"".join(b"\0%d.%d.%d.0\0" % (i // 100 + 1, i % 100, i % 7) for i in range(600))
+        path = self.put("v.exe", mk.pe_file(extra=versions + b"\0 45.67.89.10 \0"))
+        f = self.scan_json(path)[1]["files"][0]
+        self.assertEqual(f["text"]["ips"], ["45.67.89.10"])
+
+    def test_unconfirmed_signer_is_labelled(self):
+        with zipfile.ZipFile(os.path.join(self.tmp, "c.zip"), "w") as z:
+            z.writestr("c.exe", mk.signed_pe(mk.pe_file()))
+        code, text = run("scan", os.path.join(self.tmp, "c.zip"))
+        self.assertIn("signed: yes, claims to be from Made-Up Signer (Made-Up Org), issued by Made-Up CA "
+                      "(not confirmed)", text)
+        f = self.scan_json(os.path.join(self.tmp, "c.zip"))[1]["files"][0]
+        self.assertFalse(f["signature"]["signer_confirmed"])
 
     def test_help_and_no_paths(self):
         code, _ = run("scan")

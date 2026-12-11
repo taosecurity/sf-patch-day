@@ -582,8 +582,10 @@ What each line means:
   whether Windows itself accepts it: `valid`, `untrusted` (often a self-made certificate), `modified` (the file
   was changed after signing), `expired` and others, each with its meaning. Windows checks it offline: no
   revocation check, and certificates come only from the PC's cache. A file inside a zip, or on Linux, is
-  reported as "not checked". Windows' own files are signed through catalogs, which this check doesn't read, so
-  they show as not signed.
+  reported as "not checked". The signer is shown as "by" a name only when Windows accepted the signature;
+  otherwise it reads "claims to be from" the name "(not confirmed)", because anyone can write any name into a
+  certificate. When the signature holds more than one certificate that fits the signer, no name is shown.
+  Windows' own files are signed through catalogs, which this check doesn't read, so they show as not signed.
 - **imports:** each imported DLL with its number of functions, and the same `risk evidence` line as `dlls`
   (network, process launch, runtime DLL loading and code patching).
 - **web addresses, host names, IP-address-like text:** found in the file's text (plain and UTF-16). Version

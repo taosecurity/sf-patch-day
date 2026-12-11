@@ -125,18 +125,26 @@ def signer(blob):
         ias = _children(b, si[1][1], si[1][2])  # IssuerAndSerialNumber
         if len(ias) != 2:
             return None
-        want_serial = bytes(b[ias[1][1]:ias[1][2]])
+        want_issuer, want_serial = bytes(b[ias[0][1]:ias[0][2]]), bytes(b[ias[1][1]:ias[1][2]])
+        # The certificate set isn't covered by the signature, so anyone can add certificates to it. Windows picks
+        # the signer's certificate by issuer AND serial number; do the same, and name no one when more than one
+        # certificate fits (an added look-alike).
+        found = []
         for _t, cs2, ce2 in _children(b, certs[0][1], certs[0][2]):
             tbs_t, tbs_s, tbs_e = _children(b, cs2, ce2)[0]
             tbs = _children(b, tbs_s, tbs_e)
             k = 1 if tbs and tbs[0][0] == 0xA0 else 0  # optional [0] version
             if len(tbs) < k + 6:
                 continue
-            if bytes(b[tbs[k][1]:tbs[k][2]]) == want_serial:
-                issuer, subject = _name(b, tbs[k + 2][1], tbs[k + 2][2]), _name(b, tbs[k + 4][1], tbs[k + 4][2])
-                return {"subject": subject.get("CN") or subject.get("O"), "organization": subject.get("O"),
-                        "issuer": issuer.get("CN") or issuer.get("O")}
-        return None
+            if bytes(b[tbs[k][1]:tbs[k][2]]) == want_serial and bytes(b[tbs[k + 2][1]:tbs[k + 2][2]]) == want_issuer:
+                found.append((_name(b, tbs[k + 2][1], tbs[k + 2][2]), _name(b, tbs[k + 4][1], tbs[k + 4][2])))
+        if len(found) != 1:
+            if found:
+                log.info("sign", f"{len(found)} certificates fit the signer, so none is named")
+            return None
+        issuer, subject = found[0]
+        return {"subject": subject.get("CN") or subject.get("O"), "organization": subject.get("O"),
+                "issuer": issuer.get("CN") or issuer.get("O")}
     except (DERError, IndexError, ValueError) as e:
         log.info("sign", f"certificate table can't be read: {e}")
         return None
