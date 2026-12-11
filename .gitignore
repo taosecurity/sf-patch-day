@@ -4,3 +4,4 @@ dist/
 build/
 sf-pex-tools-dep/
 .claude/
+private/reviews/
