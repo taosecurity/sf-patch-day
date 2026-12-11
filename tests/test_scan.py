@@ -102,7 +102,11 @@ class TestSigner(unittest.TestCase):
         self.assertEqual(sign.signer(blob)["subject"], "Small Shop")
         twin = ("Big Famous Corp", "Big Famous Corp", "Real CA", b"\x05")
         blob = mk.signature_blob("Small Shop", "Small Shop", "Real CA", b"\x05", extra_certs=[twin])
-        self.assertIsNone(sign.signer(blob))
+        self.assertEqual(sign.signer(blob), {"ambiguous": True})
+        # The signer's own certificate listed twice is still one certificate (code review round 2).
+        same = ("Small Shop", "Small Shop", "Real CA", b"\x05")
+        blob = mk.signature_blob(*same, extra_certs=[same])
+        self.assertEqual(sign.signer(blob)["subject"], "Small Shop")
 
     @unittest.skipUnless(WINDOWS, "Windows' own check")
     def test_made_up_signature_is_not_valid(self):
@@ -358,13 +362,38 @@ class TestScanReport(Temp):
         f = self.scan_json(path)[1]["files"][0]
         self.assertEqual(f["text"]["urls"], ["http://ocsp.attacker.xyz/beacon"])
 
-    def test_dotnet_single_file_names_searched(self):
-        # (code review, 0.6.0) a .NET single-file app's .NET names weren't looked for.
+    def test_dotnet_single_file_says_what_wasnt_read(self):
+        # (code review rounds 1 and 2, 0.6.0) a self-contained single-file app carries all of .NET, so its .NET
+        # names prove nothing: they aren't searched, and the report says the bundled code wasn't read.
         marker = struct.pack("<Q", 0x1234) + scan.DOTNET_BUNDLE
         path = self.put("single.exe", mk.pe_file(imports=PLAIN_IMPORTS, extra=marker + b"\0HttpClient\0"))
         f = self.scan_json(path)[1]["files"][0]
         self.assertIn("dotnet_bundle", [b["key"] for b in f["built_with"]])
-        self.assertEqual(f["text"]["dotnet_names"], ["HttpClient"])
+        self.assertEqual(f["text"]["dotnet_names"], [])
+        self.assertIn("bundled inside wasn't read", " ".join(f["how_sure"]))
+        self.assertNotIn(".NET network names", f["network_signs"])
+
+    def test_harmless_addresses_cant_crowd_out_or_hide(self):
+        # (code review round 2, 0.6.0) 500 harmless addresses filled the list before the real one; a bare host was
+        # hidden by any address containing its name; MPL and Microsoft certificate links count as harmless.
+        many = b"".join(b"\0http://www.w3.org/x/%d\0" % i for i in range(600))
+        extra = many + b"\0http://www.w3.org/#c2.evil.ru\0 c2.evil.ru \0http://c2.evil.ru/beacon\0"
+        f = self.scan_json(self.put("h.exe", mk.pe_file(extra=extra)))[1]["files"][0]
+        self.assertEqual(f["text"]["urls"], ["http://c2.evil.ru/beacon"])
+        self.assertEqual(f["text"]["hosts"], [])  # c2.evil.ru is the host of a listed address
+        extra = b"\0http://mozilla.org/MPL/2.0/\0http://crl.microsoft.com/pki/crl/x.crl\0"
+        f = self.scan_json(self.put("l.exe", mk.pe_file(extra=extra)))[1]["files"][0]
+        self.assertEqual(f["text"]["urls"], [])
+        self.assertEqual(len(f["text"]["harmless_urls"]), 2)
+        f = self.scan_json(self.put("g.exe", mk.pe_file(extra=b"\0http://www.w3.org/#c2.evil.ru\0 c2.evil.ru \0")))[1]
+        self.assertEqual(f["files"][0]["text"]["hosts"], ["c2.evil.ru"])
+
+    def test_look_alike_signer_said_in_report(self):
+        twin = ("Big Famous Corp", "Big Famous Corp", "Real CA", b"\x05")
+        blob = mk.signature_blob("Small Shop", "Small Shop", "Real CA", b"\x05", extra_certs=[twin])
+        code, text = run("scan", self.put("t.exe", mk.signed_pe(mk.pe_file(), blob)))
+        self.assertIn("no name shown: more than one certificate in it claims to be the signer's", text)
+        self.assertNotIn("Big Famous Corp", text)
 
     def test_module_name_hides_only_module_names(self):
         # (code review, 0.6.0) a bundled module 'api' hid the host api.evil.ru.

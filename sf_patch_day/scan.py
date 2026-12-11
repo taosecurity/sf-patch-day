@@ -22,6 +22,7 @@ from . import dlls, log, pe, pyinst, risk, sign
 KINDS_OF_FILE = (".exe", ".dll")
 SHOWN = 15            # addresses shown per list in the text report (all of them with --show-strings)
 MAX_FOUND = 500       # addresses kept per list (JSON too)
+MAX_SEEN = 50000      # distinct matches looked at per list
 MAX_CERT_TABLE = 4 * 1024 * 1024
 ENTROPY_SAMPLE = 1024 * 1024
 ENTROPY_PACKED = 7.2  # bits per byte; normal code is about 6, compressed or encrypted data close to 8
@@ -45,15 +46,17 @@ HARMLESS_HOSTS = ("w3.org", "schemas.microsoft.com", "schemas.openxmlformats.org
                   "thawte.com", "globalsign.com", "globalsign.net", "sectigo.com", "usertrust.com", "comodoca.com",
                   "entrust.net", "godaddy.com", "letsencrypt.org", "lencr.org", "identrust.com", "opensource.org",
                   "gnu.org", "fsf.org", "unicode.org", "example.com", "example.org", "example.net", "apache.org",
-                  "creativecommons.org")
-HARMLESS_PATHS = (("www.microsoft.com", "/pki"), ("go.microsoft.com", "/fwlink"), ("aka.ms", "/dotnet"))
+                  "creativecommons.org", "crl.microsoft.com", "mscrl.microsoft.com", "oneocsp.microsoft.com",
+                  "ocsp.msocsp.com")
+HARMLESS_PATHS = (("www.microsoft.com", "/pki"), ("go.microsoft.com", "/fwlink"), ("aka.ms", "/dotnet"),
+                  ("mozilla.org", "/mpl"), ("www.mozilla.org", "/mpl"))
 URL_PARTS = re.compile(r"^(?:[a-z]+://)?([^/?#@\\]*)(.*)$", re.I)
 
 
 def harmless(text):
     """True for an address (or bare host name) on a certificate, schema or license site."""
     m = URL_PARTS.match(text)
-    host, rest = m.group(1).split(":")[0].lower().rstrip("."), m.group(2)
+    host, rest = _host(text), m.group(2)
     if "@" in text.split("://", 1)[-1].split("/", 1)[0]:
         return False  # user@host forms: the part before @ isn't the host
     if any(host == h or host.endswith("." + h) for h in HARMLESS_HOSTS):
@@ -181,6 +184,8 @@ def signature(p, data, item):
                                                      "catalogs, which this check doesn't read)")
         return out
     who = sign.signer(bytes(data[ct[0]:ct[0] + min(ct[1], MAX_CERT_TABLE)]))
+    if who and who.get("ambiguous"):
+        out["ambiguous"], who = True, None
     if who:
         out["signer"], out["organization"], out["issuer"] = who["subject"], who["organization"], who["issuer"]
     if item.member is not None:
@@ -207,12 +212,14 @@ def _matches(rx, data, ranges):
 
 def _find(rx, data, ranges, wide=False, limit=MAX_FOUND, keep=None):
     """Distinct matches, up to limit; keep(text) filters before the limit counts, so filtered-out text can't push
-    real finds past it."""
+    real finds past it. At most MAX_SEEN distinct matches are looked at."""
     out, seen = [], set()
     for m in _matches(rx, data, ranges):
         text = (m.group(1) if rx.groups else m.group()).decode("utf-16-le" if wide else "ascii", "replace")
         if text in seen:
             continue
+        if len(seen) >= MAX_SEEN:
+            break
         seen.add(text)
         if keep is None or keep(text):
             out.append(text)
@@ -221,11 +228,18 @@ def _find(rx, data, ranges, wide=False, limit=MAX_FOUND, keep=None):
     return out
 
 
-def _module_name(host, mods):
-    """True when host is a bundled Python module's dotted name, or the start of one (webview.platforms)."""
-    if host in mods:
-        return True
-    return any(m.startswith(host + ".") for m in mods)
+def _host(url):
+    m = URL_PARTS.match(url)
+    return m.group(1).split(":")[0].lower().rstrip(".")
+
+
+def _dotted_prefixes(modules):
+    """Every bundled module name and each of its dotted starts (webview, webview.platforms, ...)."""
+    out = set()
+    for m in modules:
+        parts = m.split(".")
+        out.update(".".join(parts[:i]) for i in range(1, len(parts) + 1))
+    return out
 
 
 def _version_like(ip):
@@ -239,14 +253,14 @@ def text_signs(data, imports, is_dotnet, skip=None, modules=()):
     certificate addresses (OCSP, CRL, the signer's web site) aren't the program's own. modules: a PyInstaller
     bundle's dotted module names, which look like host names. is_dotnet: look for .NET network names."""
     ranges = [(0, len(data))] if not skip else [(0, skip[0]), (skip[0] + skip[1], len(data))]
-    urls = _find(URL_A, data, ranges) + [u for u in _find(URL_W, data, ranges, wide=True)]
-    urls = list(dict.fromkeys(urls))[:MAX_FOUND]
-    harmless_urls = [u for u in urls if harmless(u)]
-    urls = [u for u in urls if not harmless(u)]
-    in_urls = " ".join(urls + harmless_urls).lower()
-    mods = set(modules)
-    hosts = _find(HOST, data, ranges, keep=lambda h: h not in in_urls and not harmless(h)
-                  and not _module_name(h, mods))
+    # Real and harmless addresses are kept apart before the limit, so harmless ones can't crowd out real ones.
+    urls = list(dict.fromkeys(_find(URL_A, data, ranges, keep=lambda u: not harmless(u)) +
+                              _find(URL_W, data, ranges, wide=True, keep=lambda u: not harmless(u))))[:MAX_FOUND]
+    harmless_urls = list(dict.fromkeys(_find(URL_A, data, ranges, keep=harmless) +
+                                       _find(URL_W, data, ranges, wide=True, keep=harmless)))[:MAX_FOUND]
+    url_hosts = {_host(u) for u in urls + harmless_urls}
+    mods = _dotted_prefixes(modules)
+    hosts = _find(HOST, data, ranges, keep=lambda h: h not in url_hosts and not harmless(h) and h not in mods)
     ips = _find(IP, data, ranges, keep=lambda i: not _version_like(i))
     imported = {dll for dll, _f, _d in imports} | {f.lower() for _d, funcs, _x in imports for f in funcs}
     named = [n for n in dict.fromkeys(m.group(1).decode("ascii") for m in _matches(NET_TEXT, data, ranges))
@@ -299,9 +313,7 @@ def scan_one(item):
             except (pyinst.BundleError, TypeError, struct.error, IndexError) as e:
                 r["built_with"].append({"key": "pyinstaller_unreadable", "text": f"PyInstaller, but its contents "
                                                                                f"can't be read ({e})"})
-        # A .NET single-file app keeps its .NET code, names included, inside the launcher.
-        dotnet_text = p.is_dotnet() or any(b["key"] == "dotnet_bundle" for b in r["built_with"])
-        r["text"] = text_signs(data, entries, dotnet_text, p.certificate_table(), modules)
+        r["text"] = text_signs(data, entries, p.is_dotnet(), p.certificate_table(), modules)
         return r
 
     try:
@@ -351,8 +363,11 @@ def how_sure(r):
         notes.append("PyInstaller, but its contents couldn't be read: the app's code wasn't checked")
     if "pyinstaller" in keys:
         notes.append("PyInstaller: only the app's own scripts and module names were read, not decompiled")
-    if keys & {"dotnet", "dotnet_bundle"}:
+    if "dotnet" in keys:
         notes.append(".NET: the native imports say little; the .NET names found are the better evidence")
+    if "dotnet_bundle" in keys:
+        notes.append(".NET single-file app: the .NET code bundled inside wasn't read (a self-contained app also "
+                     "carries all of .NET, network parts included), so its network use can't be seen here")
     if r["risk"]["dll_loading"]["imports"] and not r["risk"]["dll_loading"]["note"]:
         notes.append("it loads DLLs at run time, so it can reach functions that aren't in its imports")
     if r["imports"]["problem"]:
@@ -399,7 +414,10 @@ def text_report(rep, show_strings=False, list_bundle=False):
         s = r["signature"]
         if s["embedded"]:
             org = f" ({s['organization']})" if s["organization"] and s["organization"] != s["signer"] else ""
-            if not s["signer"]:
+            if s.get("ambiguous"):
+                who = ("no name shown: more than one certificate in it claims to be the signer's (a sign the "
+                       "signature was tampered with)")
+            elif not s["signer"]:
                 who = "signer's name can't be read"
             elif s["status"] == "valid":
                 who = f"by {s['signer']}{org}, issued by {s['issuer'] or 'unknown'}"
@@ -448,8 +466,11 @@ def text_report(rep, show_strings=False, list_bundle=False):
     lines.append("")
     lines.append(f"Read {sm['read']} of {sm['files']} program file(s): {sm['network_signs']} with network signs, "
                  f"{sm['signed']} signed ({sm['valid']} valid on this PC).")
-    word = "SCANNED" if rep["exit"] == 0 else "CANNOT CHECK" if not sm["read"] else "SCANNED WITH PROBLEMS"
-    lines.append(f"RESULT: {word} (evidence only, not a verdict)")
+    if not sm["read"]:
+        lines.append("RESULT: CANNOT CHECK (no program file could be read; see the lines above)")
+    else:
+        word = "SCANNED" if rep["exit"] == 0 else "SCANNED WITH PROBLEMS"
+        lines.append(f"RESULT: {word} (evidence only, not a verdict)")
     return [log.show(x) for x in lines]
 
 

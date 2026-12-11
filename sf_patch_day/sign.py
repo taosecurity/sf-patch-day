@@ -96,8 +96,9 @@ def _name(b, start, end):
 
 
 def signer(blob):
-    """{'subject': name, 'issuer': name} of the first signer in a WIN_CERTIFICATE blob (the certificate table's
-    bytes), or None when it can't be read. Names are what the certificate says; nothing is checked."""
+    """{'subject': name, 'organization': name, 'issuer': name} of the first signer in a WIN_CERTIFICATE blob (the
+    certificate table's bytes), {'ambiguous': True} when more than one different certificate fits the signer, or
+    None when it can't be read. Names are what the certificate says; nothing is checked."""
     try:
         if len(blob) < 8:
             return None
@@ -129,8 +130,11 @@ def signer(blob):
         # The certificate set isn't covered by the signature, so anyone can add certificates to it. Windows picks
         # the signer's certificate by issuer AND serial number; do the same, and name no one when more than one
         # certificate fits (an added look-alike).
-        found = []
+        found, copies = [], set()
         for _t, cs2, ce2 in _children(b, certs[0][1], certs[0][2]):
+            if bytes(b[cs2:ce2]) in copies:  # the same certificate listed twice is one certificate
+                continue
+            copies.add(bytes(b[cs2:ce2]))
             tbs_t, tbs_s, tbs_e = _children(b, cs2, ce2)[0]
             tbs = _children(b, tbs_s, tbs_e)
             k = 1 if tbs and tbs[0][0] == 0xA0 else 0  # optional [0] version
@@ -138,9 +142,10 @@ def signer(blob):
                 continue
             if bytes(b[tbs[k][1]:tbs[k][2]]) == want_serial and bytes(b[tbs[k + 2][1]:tbs[k + 2][2]]) == want_issuer:
                 found.append((_name(b, tbs[k + 2][1], tbs[k + 2][2]), _name(b, tbs[k + 4][1], tbs[k + 4][2])))
-        if len(found) != 1:
-            if found:
-                log.info("sign", f"{len(found)} certificates fit the signer, so none is named")
+        if len(found) > 1:
+            log.info("sign", f"{len(found)} different certificates fit the signer, so none is named")
+            return {"ambiguous": True}
+        if not found:
             return None
         issuer, subject = found[0]
         return {"subject": subject.get("CN") or subject.get("O"), "organization": subject.get("O"),
