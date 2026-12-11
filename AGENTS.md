@@ -33,9 +33,13 @@ Don't use it to edit plugins, turn mods on or off, or download anything. It does
 ## 3. Install
 
 1. Download `sf-patch-day-<version>.zip` and its `.sha256` from https://github.com/taosecurity/sf-patch-day/releases.
-2. Check the hash: `certutil -hashfile sf-patch-day-0.6.0.zip SHA256` (Windows) or
-   `sha256sum sf-patch-day-0.6.0.zip` (Linux). It must match the `.sha256` file.
-3. Unzip it. The folder holds `sf-patch-day.py`, `sf-patch-day.cmd` and `sf_patch_day\`.
+   The direct links have a `v` before the version in the tag:
+   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.6.0/sf-patch-day-0.6.0.zip` (add `.sha256`
+   for the checksum file).
+2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.6.0.zip SHA256` (Windows)
+   or `sha256sum sf-patch-day-0.6.0.zip` (Linux). It must match the `.sha256` file.
+3. Unzip it. The zip holds one folder, `sf-patch-day-0.6.0\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
+   `sf_patch_day\` inside. "The unzipped folder" below means that folder.
 4. Optional: unzip sf-pex-tools 0.1.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
 
 ## 4. Prove the install works
@@ -54,7 +58,9 @@ It must end with `OK` (some tests say `skipped` when sf-pex-tools isn't installe
 ## 5. Common tasks
 
 Run commands from the unzipped folder. On Windows, `sf-patch-day.cmd` can replace `python -I sf-patch-day.py`.
-Options go after the command name.
+Options go after the command name. Without `--game`, `dlls` finds the game itself: the Steam folders (from the
+registry, `%ProgramFiles(x86)%\Steam` and every Steam library), then Game Pass (`<drive>:\XboxGames\Starfield\Content`
+on every drive); on Linux, the usual Steam folders under the home folder.
 
 | Task | Command |
 |---|---|
@@ -100,7 +106,8 @@ is added.
 - Inputs: DLLs, zips and folders (dlls); a mods file, a baseline, the game's Data folder and optional
   `--plugin-dir` folders (drift); the game's `ContentCatalog.txt` (default `%LOCALAPPDATA%\Starfield`, for Steam
   and Game Pass) and a saved copy (default `%LOCALAPPDATA%\sf-patch-day\ContentCatalog-saved.txt`; Linux
-  `$XDG_STATE_HOME/sf-patch-day`) (creations); programs, DLLs, zips and folders (scan).
+  `$XDG_STATE_HOME/sf-patch-day`) (creations); programs, DLLs, zips and folders (scan: a file given by name is read whatever its extension; in folders (subfolders and the zips in them
+  included) and in zips, only `.exe` and `.dll` files).
 - Outputs: a report on stdout. The text reports of `dlls`, `drift check` and `creations`, and every failed run, end with a
   `RESULT:` line. With `--json` a finished run prints only its JSON report (`dlls --json` can do so with exit 3,
   naming unreadable files under `problems`); a run that stops before its report prints plain text (WARNING lines,
@@ -125,8 +132,8 @@ is added.
   bad command. drift check 0 no change, 1 changed but unused, a name to check, a check skipped or a WARN about copies of a file,
   2 rebuild, 3 can't read or bad command. creations 0 no changes or a first copy saved, 1 changes, 3 can't check
   (catalog missing or broken, saved copy broken, or a refused `--saved`). init, snapshot and fingerprint: 0 done, 3
-  problem. scan 0 every file read, 3 a file or path couldn't be read (its findings never change the exit
-  code). The scan JSON has `files` (each with `what`, `built_with`, `signature`, `imports`, `risk`, `exports`,
+  problem. scan 0 every file read, 3 a file or path couldn't be read, or no `.exe` or `.dll` was found in
+  what was given (its findings never change the exit code). The scan JSON has `files` (each with `file`, `size`, `sha256`, `what`, `built_with`, `signature`, `imports`, `risk`, `exports`,
   `text`, `pyinstaller`, `network_signs`, `how_sure`, or `error`), `problems`, `summary` and `exit`.
 - Log: `--verbose` writes it to stderr; `--log <file>` writes it to a file. Off unless asked.
 

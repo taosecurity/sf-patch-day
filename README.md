@@ -99,7 +99,7 @@ needs Python 3.11 or newer.
    [releases page](https://github.com/taosecurity/sf-patch-day/releases) and unzip the zip anywhere. If you want
    to check the download, run `certutil -hashfile sf-patch-day-0.6.0.zip SHA256` (on Linux,
    `sha256sum sf-patch-day-0.6.0.zip`) and compare the result with the `.sha256` file.
-3. Open the unzipped folder in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
+3. The zip holds one folder, `sf-patch-day-0.6.0`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
    Command Prompt window opens in that folder, ready for the commands in this README.
 4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.6.0`.
 
