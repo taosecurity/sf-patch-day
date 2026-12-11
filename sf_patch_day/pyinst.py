@@ -1,0 +1,304 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 Richard Bejtlich
+"""pyinst: what a PyInstaller program bundles, read without running or unpacking it.
+
+A PyInstaller program is a small loader with a package (CArchive) appended: a table of contents, the app's entry
+scripts, bundled DLLs and data, and one PYZ archive holding the Python modules. This module reads the table of
+contents and the PYZ's module list, and decompresses (in memory, with limits) only the entry scripts and the modules
+that aren't part of Python's standard library, to look for web addresses and network names in them.
+
+Nothing is executed or unpacked to disk. Python's own marshal module is never used on the file's data (it isn't
+safe for untrusted data): the PYZ's module list is read by a small reader that knows only lists, tuples, strings and
+numbers.
+"""
+import re
+import struct
+import sys
+import zlib
+
+from . import log
+
+COOKIE = b"MEI\x0c\x0b\x0a\x0b\x0e"
+COOKIE_FMT = "!8sIIii64s"  # PyInstaller 2.1 and later
+COOKIE_SIZE = struct.calcsize(COOKIE_FMT)
+ENTRY_FMT = "!IIIIBc"
+ENTRY_SIZE = struct.calcsize(ENTRY_FMT)
+
+MAX_TOC = 64 * 1024 * 1024        # table of contents bytes
+MAX_ENTRIES = 200000              # package entries, and PYZ modules
+MAX_ENTRY_OUT = 64 * 1024 * 1024  # bytes decompressed from one entry
+MAX_TOTAL_OUT = 512 * 1024 * 1024 # bytes decompressed per program, all entries together
+MAX_RAW = 512 * 1024 * 1024       # bytes read from one stored (uncompressed) entry, such as the PYZ
+MAX_NAME = 1024
+
+TYPES = {"s": "entry script", "m": "module", "M": "package", "z": "Python module archive (PYZ)", "b": "binary",
+         "x": "data", "o": "option", "l": "splash", "n": "link", "d": "dependency", "Z": "zip"}
+OWN_PREFIXES = ("pyiboot", "pyi_rth_", "pyimod", "_pyi_rth", "pyi_")  # PyInstaller's own startup scripts
+
+NETWORK_MODULES = ("urllib.request", "http.client", "socket", "ssl", "ftplib", "smtplib", "xmlrpc.client",
+                   "requests", "urllib3", "httpx", "aiohttp", "websocket", "websockets", "webview", "pycurl",
+                   "grpc", "paramiko")
+# Names that network code uses, looked for in the strings of the app's own code.
+NETWORK_NAMES = re.compile(rb"(?<![A-Za-z0-9_])(urlopen|urlretrieve|HTTPSConnection|HTTPConnection|"
+                           rb"create_connection|getaddrinfo|requests|urllib3|httpx|aiohttp|websocket|"
+                           rb"socket|webbrowser|api\.github\.com)(?![A-Za-z0-9_])")
+
+
+class BundleError(ValueError):
+    pass
+
+
+# ---- the package (CArchive) ------------------------------------------------------------------------------------
+def find(data, start=0):
+    """The cookie's offset in data[start:], or None. The last one wins (a signature may follow it)."""
+    pos = data.rfind(COOKIE, start)
+    return None if pos < 0 else pos
+
+
+def python_version(n):
+    return f"{n // 100}.{n % 100}" if n >= 100 else f"{n // 10}.{n % 10}"
+
+
+def read_toc(data, cookie):
+    """(python version text, [(type code, name, offset, compressed size, size, compressed)], package start)."""
+    if cookie + COOKIE_SIZE > len(data):
+        raise BundleError("the PyInstaller marker is cut short")
+    _m, pkglen, tocoff, toclen, pyver, _lib = struct.unpack_from(COOKIE_FMT, data, cookie)
+    start = cookie + COOKIE_SIZE - pkglen
+    if start < 0 or tocoff < 0 or toclen < 0 or toclen > MAX_TOC or start + tocoff + toclen > cookie:
+        raise BundleError("the PyInstaller table of contents points outside the file")
+    toc = bytes(data[start + tocoff:start + tocoff + toclen])
+    out, i = [], 0
+    while i + ENTRY_SIZE <= len(toc):
+        entlen, pos, clen, ulen, cflag, tcode = struct.unpack_from(ENTRY_FMT, toc, i)
+        if entlen < ENTRY_SIZE or i + entlen > len(toc):
+            raise BundleError("a table of contents entry is damaged")
+        name = toc[i + ENTRY_SIZE:i + min(entlen, ENTRY_SIZE + MAX_NAME)].split(b"\0")[0]
+        out.append((tcode.decode("latin-1"), name.decode("utf-8", "replace"), pos, clen, ulen, bool(cflag)))
+        i += entlen
+        if len(out) > MAX_ENTRIES:
+            raise BundleError(f"more than {MAX_ENTRIES:,} entries")
+    return python_version(pyver), out, start
+
+
+class Budget:
+    """How many bytes may still be decompressed for one program."""
+
+    def __init__(self):
+        self.left = MAX_TOTAL_OUT
+        self.cut = False
+
+    def inflate(self, blob):
+        """blob decompressed, up to the per-entry and per-program limits; None when it isn't zlib data."""
+        if self.left <= 0:
+            self.cut = True
+            return b""
+        try:
+            d = zlib.decompressobj()
+            limit = min(MAX_ENTRY_OUT, self.left)
+            out = d.decompress(blob, limit)
+            if d.unconsumed_tail:
+                self.cut = True
+        except zlib.error:
+            return None
+        self.left -= len(out)
+        return out
+
+
+def _entry_bytes(data, start, entry, budget):
+    _t, _n, pos, clen, _u, compressed = entry
+    if pos < 0 or clen < 0 or start + pos + clen > len(data):
+        return None
+    if clen > MAX_RAW:
+        budget.cut = True
+    blob = bytes(data[start + pos:start + pos + min(clen, MAX_RAW)])
+    return budget.inflate(blob) if compressed else blob
+
+
+# ---- a restricted marshal reader (the PYZ's module list only) -----------------------------------------------
+class _M:
+    def __init__(self, b):
+        self.b, self.i, self.refs, self.count = b, 0, [], 0
+
+    def _take(self, n):
+        if n < 0 or self.i + n > len(self.b):
+            raise BundleError("module list cut short")
+        s = self.b[self.i:self.i + n]
+        self.i += n
+        return s
+
+    def _i32(self):
+        return struct.unpack("<i", self._take(4))[0]
+
+    def read(self, depth=0):
+        if depth > 10:
+            raise BundleError("module list nested too deep")
+        self.count += 1
+        if self.count > MAX_ENTRIES * 8:
+            raise BundleError("module list too long")
+        code = self._take(1)[0]
+        flag, t = code & 0x80, chr(code & 0x7F)
+        slot = None
+        if flag:
+            slot = len(self.refs)
+            self.refs.append(None)
+        if t == "N":
+            v = None
+        elif t in "TF":
+            v = t == "T"
+        elif t == "i":
+            v = self._i32()
+        elif t == "l":
+            n = self._i32()
+            if abs(n) > 8:
+                raise BundleError("number too long")
+            v = 0
+            for k in range(abs(n)):
+                v |= struct.unpack("<H", self._take(2))[0] << (15 * k)
+            v = -v if n < 0 else v
+        elif t in "zZ":
+            v = self._take(self._take(1)[0]).decode("latin-1")
+        elif t in "aAtu":
+            n = self._i32()
+            if n > MAX_NAME * 4:
+                raise BundleError("name too long")
+            v = self._take(n).decode("utf-8", "replace")
+        elif t == "s":
+            n = self._i32()
+            if n > MAX_NAME * 4:
+                raise BundleError("bytes too long")
+            v = bytes(self._take(n))
+        elif t in "([)":
+            n = self._take(1)[0] if t == ")" else self._i32()
+            if n < 0 or n > MAX_ENTRIES:
+                raise BundleError("list too long")
+            v = [self.read(depth + 1) for _ in range(n)]
+            v = v if t == "[" else tuple(v)
+        elif t == "{":
+            v = {}
+            while self.b[self.i:self.i + 1] != b"0":
+                k = self.read(depth + 1)
+                v[k if not isinstance(k, list) else tuple(k)] = self.read(depth + 1)
+            self.i += 1
+        elif t == "r":
+            n = self._i32()
+            if not 0 <= n < len(self.refs) or self.refs[n] is None:
+                raise BundleError("bad reference")
+            v = self.refs[n]
+        else:
+            raise BundleError(f"unexpected item type {t!r} in the module list")
+        if slot is not None:
+            self.refs[slot] = v
+        return v
+
+
+def read_pyz(blob):
+    """[(module name, offset, size)] from a PYZ archive's bytes (PyInstaller 4 to 6)."""
+    if blob[:4] != b"PYZ\0" or len(blob) < 12:
+        raise BundleError("not a PYZ archive")
+    tocpos = struct.unpack_from("!i", blob, 8)[0]
+    if not 12 <= tocpos < len(blob):
+        raise BundleError("the PYZ module list points outside the archive")
+    toc = _M(blob[tocpos:]).read()
+    items = toc.items() if isinstance(toc, dict) else toc
+    out = []
+    for item in items:
+        if not (isinstance(item, (tuple, list)) and len(item) == 2 and isinstance(item[0], str)):
+            continue
+        name, info = item
+        if isinstance(info, (tuple, list)) and len(info) == 3 and all(isinstance(x, int) for x in info):
+            out.append((name[:MAX_NAME], info[1], info[2]))
+    return out
+
+
+# ---- the summary ---------------------------------------------------------------------------------------------
+STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | {"__main__", "_pyi_rth_utils", "pyimod01_archive",
+                                                               "pyimod02_importers", "pyimod03_ctypes",
+                                                               "pyimod04_pywin32"}
+URL = re.compile(rb"(?:https?|ftp|wss?)://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{3,200}")
+
+
+SHORT_STR = {ord(c) | f for c in "zZ" for f in (0, 0x80)}
+LONG_STR = {ord(c) | f for c in "aAuts" for f in (0, 0x80)}
+
+
+def _trim(blob, m):
+    """A URL found in marshalled code, cut to the length its string object says (the regex can run into the next
+    item's type byte); None when nothing of a URL is left."""
+    s, e = m.start(), m.end()
+    if s >= 2 and blob[s - 2] in SHORT_STR and blob[s - 1] < e - s:
+        e = s + blob[s - 1]
+    elif s >= 5 and blob[s - 5] in LONG_STR:
+        n = int.from_bytes(blob[s - 4:s], "little")
+        if 0 < n < e - s:
+            e = s + n
+    text = bytes(blob[s:e])
+    return text.decode("ascii") if URL.fullmatch(text) else None
+
+
+def _strings_info(blob):
+    urls = list(dict.fromkeys(u for u in (_trim(blob, m) for m in URL.finditer(blob)) if u))
+    names = list(dict.fromkeys(m.group(1).decode("ascii") for m in NETWORK_NAMES.finditer(blob)))
+    return urls, names
+
+
+def summarize(data, cookie):
+    """The 'pyinstaller' part of a scan result. Raises BundleError when the package can't be read."""
+    pyver, toc, start = read_toc(data, cookie)
+    budget = Budget()
+    counts = {}
+    for e in toc:
+        counts[e[0]] = counts.get(e[0], 0) + 1
+    scripts = [e for e in toc if e[0] == "s"]
+    app_scripts = [e for e in scripts if not e[1].lower().startswith(OWN_PREFIXES)]
+    out = {"python": pyver, "entries": len(toc), "by_type": {TYPES.get(k, k): v for k, v in sorted(counts.items())},
+           "entry_scripts": [e[1] for e in app_scripts], "startup_scripts": len(scripts) - len(app_scripts),
+           "binaries": [e[1] for e in toc if e[0] in "bn"], "modules": 0, "stdlib_modules": 0,
+           "other_packages": {}, "network_modules": [], "module_names": [], "code_signs": [], "unreadable": [], "cut": False,
+           "toc": [{"type": e[0], "name": e[1], "size": e[4]} for e in toc]}
+    for e in app_scripts:
+        blob = _entry_bytes(data, start, e, budget)
+        if blob is None:
+            out["unreadable"].append(e[1])
+            continue
+        urls, names = _strings_info(blob)
+        if urls or names:
+            out["code_signs"].append({"where": e[1], "kind": "entry script", "urls": urls, "names": names})
+    modules = []
+    for e in toc:
+        if e[0] != "z":
+            continue
+        blob = _entry_bytes(data, start, e, budget)
+        if blob is None:
+            out["unreadable"].append(e[1])
+            continue
+        try:
+            modules = read_pyz(blob)
+        except BundleError as err:
+            out["unreadable"].append(f"{e[1]} ({err})")
+            continue
+        out["modules"] += len(modules)
+        names = {m[0] for m in modules}
+        out["module_names"] += sorted(names)
+        out["network_modules"] += [n for n in NETWORK_MODULES if n in names and n not in out["network_modules"]]
+        for name, pos, size in modules:
+            top = name.split(".")[0]
+            if top in STDLIB:
+                out["stdlib_modules"] += 1
+                continue
+            out["other_packages"][top] = out["other_packages"].get(top, 0) + 1
+            if pos < 0 or size < 0 or pos + size > len(blob):
+                continue
+            code = budget.inflate(blob[pos:pos + size])
+            if code is None:  # encrypted (old PyInstaller) or damaged
+                out["unreadable"].append(name)
+                continue
+            urls, found = _strings_info(code)
+            if urls:
+                out["code_signs"].append({"where": name, "kind": "module", "urls": urls, "names": found})
+    out["cut"] = budget.cut
+    out["unreadable"] = out["unreadable"][:50]
+    log.info("pyinst", f"Python {pyver}, {len(toc)} entries, {out['modules']} modules "
+                       f"({out['stdlib_modules']} standard library), {len(out['code_signs'])} places with network signs"
+                       f"{', decompression limit reached' if budget.cut else ''}")
+    return out

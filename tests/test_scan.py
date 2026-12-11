@@ -1,0 +1,336 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 Richard Bejtlich
+"""Tests for sf-patch-day scan (0.6.0): made-up program files only (makers.py), nothing from anyone's program."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+import makers as mk  # noqa: E402
+from sf_patch_day import cli, pe, pyinst, scan, sign  # noqa: E402
+
+WINDOWS = sys.platform == "win32"
+
+
+def run(*argv):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        try:
+            code = cli.main(list(argv))
+        except SystemExit as e:
+            code = e.code
+    return code, out.getvalue()
+
+
+class Temp(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="sf-patch-day-scan-")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def put(self, name, data):
+        path = os.path.join(self.tmp, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def scan_json(self, *paths):
+        code, out = run("scan", "--json", *paths)
+        return code, json.loads(out)
+
+
+NET_IMPORTS = [("winhttp.dll", ["WinHttpOpen", "WinHttpConnect"], False), ("kernel32.dll", ["CreateFileW"], False)]
+PLAIN_IMPORTS = [("kernel32.dll", ["CreateFileW", "ReadFile"], False)]
+
+
+class TestPEParts(unittest.TestCase):
+    def test_new_header_fields(self):
+        p = pe.PE(mk.pe_file(imports=PLAIN_IMPORTS))
+        self.assertEqual(p.machine, 0x8664)
+        self.assertTrue(p.is_dll)  # pe_file's characteristics 0x2022 include the DLL flag
+        self.assertFalse(p.is_dotnet())
+        self.assertIsNone(p.certificate_table())
+        self.assertEqual(p.overlay_offset(), len(p.data))
+        self.assertEqual(p.section_info[0][0], b".rdata")
+
+    def test_dotnet_and_certificate_directories(self):
+        data = mk.signed_pe(mk.set_dir(mk.pe_file(), 14, 0x1000, 72))
+        p = pe.PE(data)
+        self.assertTrue(p.is_dotnet())
+        off, size = p.certificate_table()
+        self.assertEqual(data[off + 6:off + 8], b"\x02\x00")
+
+    def test_certificate_table_outside_the_file_is_ignored(self):
+        data = mk.set_dir(mk.pe_file(), 4, 0x7FFFFFF0, 0x100)
+        self.assertIsNone(pe.PE(data).certificate_table())
+
+
+class TestSigner(unittest.TestCase):
+    def test_reads_signer_org_and_issuer(self):
+        who = sign.signer(mk.signature_blob("Jane Maker", "Maker Org", "Some CA"))
+        self.assertEqual(who, {"subject": "Jane Maker", "organization": "Maker Org", "issuer": "Some CA"})
+
+    def test_damaged_blobs_give_none(self):
+        blob = mk.signature_blob()
+        for bad in (b"", blob[:12], blob[:8] + b"\x30\x84\xff\xff\xff\xff", blob[:40],
+                    struct.pack("<IHH", 8, 0x200, 1) + blob[8:]):
+            self.assertIsNone(sign.signer(bad))
+
+    def test_no_signer_matching_the_serial(self):
+        good = mk.signature_blob(serial=b"\x05")
+        bad = good.replace(b"\x02\x01\x05", b"\x02\x01\x06", 1)  # the certificate's serial only
+        self.assertIsNone(sign.signer(bad))
+
+    @unittest.skipUnless(WINDOWS, "Windows' own check")
+    def test_made_up_signature_is_not_valid(self):
+        d = tempfile.mkdtemp()
+        try:
+            path = os.path.join(d, "x.exe")
+            with open(path, "wb") as f:
+                f.write(mk.signed_pe(mk.pe_file()))
+            word, meaning, code = sign.verify(path)
+            self.assertNotEqual(word, "valid")
+            self.assertNotEqual(code, 0)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_verify_is_none_off_windows(self):
+        if not WINDOWS:
+            self.assertIsNone(sign.verify("anything"))
+
+
+def pyi_program(script=b"", modules=(), extra_entries=(), **kw):
+    entries = [("s", "pyiboot01_bootstrap", b"boot", True), ("s", "app", script, True),
+               ("z", "PYZ.pyz", mk.pyz(list(modules)), False)] + list(extra_entries)
+    return mk.pe_file(imports=PLAIN_IMPORTS) + mk.carchive(entries, **kw)
+
+
+URL = b"https://api.example.net/check/latest"
+
+
+class TestPyInstaller(unittest.TestCase):
+    def test_summary(self):
+        script = b"z" + bytes([len(URL)]) + URL + b"i" + b"\x00" * 8 + b"z\x07urlopen"
+        data = pyi_program(script, [("json", b"x"), ("mytool.net", b"z\x1chttps://tool.example.net/api0"),
+                                    ("urllib.request", b"x")], [("b", "python312.dll", b"MZ", True)])
+        p = pe.PE(data)
+        s = pyinst.summarize(data, pyinst.find(data, p.overlay_offset()))
+        self.assertEqual(s["python"], "3.12")
+        self.assertEqual(s["entry_scripts"], ["app"])
+        self.assertEqual(s["startup_scripts"], 1)
+        self.assertEqual(s["binaries"], ["python312.dll"])
+        self.assertEqual(s["modules"], 3)
+        self.assertEqual(s["stdlib_modules"], 2)
+        self.assertEqual(s["other_packages"], {"mytool": 1})
+        self.assertIn("urllib.request", s["network_modules"])
+        app = [c for c in s["code_signs"] if c["where"] == "app"][0]
+        self.assertEqual(app["urls"], [URL.decode()])  # cut at the string's own length, not "latesti"
+        self.assertIn("urlopen", app["names"])
+        mod = [c for c in s["code_signs"] if c["where"] == "mytool.net"][0]
+        self.assertEqual(mod["urls"], ["https://tool.example.net/api"])
+
+    def test_damaged_tables(self):
+        base = mk.pe_file()
+        for pkg in (mk.carchive([("s", "app", b"x", True)], pkglen_delta=10 ** 6),           # start before the file
+                    mk.carchive([("s", "app", b"x", True)], toc_override=b"\xff" * 40),      # entry length too big
+                    mk.carchive([("s", "app", b"x", True)], toc_override=struct.pack("!I", 3) + bytes(30))):
+            data = base + pkg
+            with self.assertRaises(pyinst.BundleError):
+                pyinst.summarize(data, pyinst.find(data))
+
+    def test_hostile_module_lists(self):
+        for toc in (b"(" * 50 + b"\x01\x00\x00\x00",                          # nested too deep
+                    b"[" + struct.pack("<i", 10 ** 8),                          # a list longer than allowed
+                    b"r" + struct.pack("<i", 5),                                # a reference to nothing
+                    b"[" + struct.pack("<i", 1) + b"a" + struct.pack("<i", 10 ** 7),  # a name too long
+                    b"\x07"):                                                    # an unknown item type
+            with self.assertRaises(pyinst.BundleError):
+                pyinst.read_pyz(mk.pyz([], toc_override=toc))
+
+    def test_unreadable_pyz_is_reported_not_fatal(self):
+        data = mk.pe_file() + mk.carchive([("s", "app", b"x", True), ("z", "PYZ.pyz", b"PYZ\0" + bytes(4) +
+                                                                       struct.pack("!i", 999999), False)])
+        s = pyinst.summarize(data, pyinst.find(data))
+        self.assertTrue(any("PYZ.pyz" in u for u in s["unreadable"]))
+
+    def test_decompression_limit(self):
+        bomb = zlib.compress(bytes(4 * 1024 * 1024))
+        old = pyinst.MAX_ENTRY_OUT
+        pyinst.MAX_ENTRY_OUT = 1024 * 1024
+        try:
+            b = pyinst.Budget()
+            out = b.inflate(bomb)
+            self.assertEqual(len(out), 1024 * 1024)
+            self.assertTrue(b.cut)
+        finally:
+            pyinst.MAX_ENTRY_OUT = old
+
+    def test_dict_module_list_and_refs(self):
+        # Older PyInstaller wrote a dict; marshal may share repeated items by reference.
+        toc = (b"{" + b"\xfa\x04mod1" + b")\x03i\x00\x00\x00\x00i\x11\x00\x00\x00i\x01\x00\x00\x00" +
+               b"z\x04mod2" + b")\x03i\x00\x00\x00\x00i\x11\x00\x00\x00r\x00\x00\x00\x00" + b"0")
+        # 'r 0' refers to the first flagged item, the string "mod1", which isn't an int: that entry is skipped
+        self.assertEqual(pyinst.read_pyz(mk.pyz([], toc_override=toc)), [("mod1", 17, 1)])
+
+
+class TestScanReport(Temp):
+    def test_network_program(self):
+        extra = ("x" * 8).encode() + b"\0" + "https://update.mytool.org/v1".encode("utf-16-le") + b"\0\0" + \
+            b"\0http://8.8.4.4/q\0 127.0.0.1 \0 1.0.0.0 \0 10.0.0.0 \0 api.mytool.com \0"
+        path = self.put("net.exe", mk.pe_file(imports=NET_IMPORTS, extra=extra))
+        code, rep = self.scan_json(path)
+        self.assertEqual(code, 0)
+        f = rep["files"][0]
+        self.assertIn("https://update.mytool.org/v1", f["text"]["urls"])  # UTF-16
+        self.assertIn("http://8.8.4.4/q", f["text"]["urls"])
+        self.assertEqual(f["text"]["ips"], ["8.8.4.4", "127.0.0.1"])     # version numbers left out
+        self.assertEqual(f["text"]["hosts"], ["api.mytool.com"])
+        self.assertEqual(f["network_signs"][:2], ["network imports", "web addresses"])
+        self.assertEqual(f["signature"]["status"], "unsigned")
+        self.assertEqual(f["imports"]["per_dll"], {"winhttp.dll": 2, "kernel32.dll": 1})
+        code, text = run("scan", path)
+        self.assertIn("network (winhttp.dll: WinHttpOpen, WinHttpConnect)", text)
+        self.assertIn("network signs: network imports, web addresses, IP-address-like text", text)
+        self.assertIn("RESULT: SCANNED", text)
+
+    def test_quiet_program_and_harmless_addresses(self):
+        extra = b"\0http://www.w3.org/2000/svg\0http://schemas.microsoft.com/SMI/2005\0"
+        path = self.put("quiet.exe", mk.pe_file(imports=PLAIN_IMPORTS, extra=extra))
+        code, text = run("scan", path)
+        self.assertEqual(code, 0)
+        self.assertIn("network signs: none found", text)
+        self.assertIn("usually harmless addresses (certificates, schemas, licenses): 2", text)
+        self.assertIn("native code, nothing packed found", text)
+
+    def test_names_in_text_but_not_imported(self):
+        path = self.put("dyn.dll", mk.pe_file(imports=[("kernel32.dll", ["LoadLibraryW", "GetProcAddress"],
+                                                         False)], extra=b"\0wininet.dll\0InternetOpenUrlW\0"))
+        f = self.scan_json(path)[1]["files"][0]
+        self.assertEqual(f["text"]["named_not_imported"], ["wininet.dll", "InternetOpenUrlW"])
+        self.assertIn("it loads DLLs at run time", " ".join(f["how_sure"]))
+
+    def test_certificate_addresses_left_out(self):
+        blob = mk.signature_blob()
+        blob += b"http://ocsp-in-cert.example.biz/x0" + bytes(-(len(blob) + 34) % 8)
+        blob = struct.pack("<I", len(blob)) + blob[4:]
+        path = self.put("signed.exe", mk.signed_pe(mk.pe_file(imports=PLAIN_IMPORTS), blob))
+        f = self.scan_json(path)[1]["files"][0]
+        self.assertEqual(f["text"]["urls"], [])
+        self.assertTrue(f["signature"]["embedded"])
+        self.assertEqual(f["signature"]["signer"], "Made-Up Signer")
+        self.assertIn(f["signature"]["status"], ("not checked",) if not WINDOWS else
+                      ("untrusted", "invalid", "modified", "not trusted", "unknown"))
+
+    def test_dotnet(self):
+        data = mk.set_dir(mk.pe_file(imports=[("mscoree.dll", ["_CorDllMain"], False)],
+                                     extra=b"\0System.Net.Http\0HttpClient\0GetStringAsync\0"), 14, 0x1000, 72)
+        f = self.scan_json(self.put("lib.dll", data))[1]["files"][0]
+        self.assertTrue(f["dotnet"])
+        self.assertEqual(f["text"]["dotnet_names"], ["System.Net.Http", "HttpClient", "GetStringAsync"])
+        self.assertIn(".NET network names", f["network_signs"])
+
+    def test_packers_and_installers(self):
+        packed = mk.set_section(mk.pe_file(extra=os.urandom(16384)), name=b"UPX1", flags=0x60000020)
+        nsis = mk.pe_file() + b"\0\0\0\0\xef\xbe\xad\xdeNullsoftInst" + bytes(100)
+        go = mk.pe_file(extra=b"\xff Go buildinf:" + bytes(16))
+        for name, data, key in (("p.exe", packed, "upx"), ("n.exe", nsis, "nsis"), ("g.exe", go, "go")):
+            f = self.scan_json(self.put(name, data))[1]["files"][0]
+            self.assertIn(key, [b["key"] for b in f["built_with"]], name)
+        f = self.scan_json(os.path.join(self.tmp, "p.exe"))[1]["files"][0]
+        self.assertIn("packed", [b["key"] for b in f["built_with"]])
+        self.assertIn("packed:", " ".join(f["how_sure"]))
+
+    def test_sfse_plugin_named(self):
+        path = self.put("plugin.dll", mk.sfse_plugin(exports=[b"SFSEPlugin_Load"]))
+        f = self.scan_json(path)[1]["files"][0]
+        self.assertIn("sfse", [b["key"] for b in f["built_with"]])
+        self.assertEqual(f["exports"]["names"], ["SFSEPlugin_Load", "SFSEPlugin_Version"])
+
+    def test_pyinstaller_program(self):
+        script = b"z" + bytes([len(URL)]) + URL + b"i"
+        path = self.put("py.exe", pyi_program(script, [("webview.platforms.android", b"x"), ("json", b"y")],
+                                              extra_entries=[], pyver=311))
+        with open(path, "ab") as f:
+            f.write(b"\0webview.platforms.android.net\0")  # a module name that looks like a host name
+        code, text = run("scan", "--list-bundle", path)
+        self.assertIn("PyInstaller (Python 3.11)", text)
+        self.assertIn(f"network signs in the app's script app: addresses: {URL.decode()}", text)
+        self.assertIn("[entry script] app", text)
+        self.assertNotIn("host names", text)
+        self.assertIn("network signs in the app's own Python code", text)
+
+    def test_folder_zip_and_problems(self):
+        exe = mk.pe_file(imports=PLAIN_IMPORTS)
+        self.put("tool/a.exe", exe)
+        self.put("tool/b.dll", exe)
+        self.put("tool/readme.txt", b"hi")
+        self.put("tool/broken.dll", b"MZ" + bytes(10))
+        with zipfile.ZipFile(os.path.join(self.tmp, "tool", "pack.zip"), "w") as z:
+            z.writestr("bin/c.exe", exe)
+            z.writestr("notes.txt", "x")
+        code, rep = self.scan_json(os.path.join(self.tmp, "tool"), os.path.join(self.tmp, "missing"))
+        self.assertEqual(code, 3)
+        names = [f["file"] for f in rep["files"]]
+        self.assertEqual(names, ["a.exe", "b.dll", "broken.dll", os.path.join("pack.zip") + " :: bin/c.exe"])
+        self.assertIn("error", rep["files"][2])
+        self.assertEqual(rep["problems"][0]["problem"], "no such file or folder")
+        zipped = rep["files"][3]
+        self.assertEqual(zipped["signature"]["status"], "unsigned")
+        code, text = run("scan", os.path.join(self.tmp, "tool"))
+        self.assertIn("UNREADABLE", text)
+        self.assertIn("RESULT: SCANNED WITH PROBLEMS", text)
+
+    def test_signed_file_in_zip_not_checked(self):
+        with zipfile.ZipFile(os.path.join(self.tmp, "s.zip"), "w") as z:
+            z.writestr("s.exe", mk.signed_pe(mk.pe_file()))
+        f = self.scan_json(os.path.join(self.tmp, "s.zip"))[1]["files"][0]
+        self.assertEqual(f["signature"]["status"], "not checked")
+        self.assertIn("inside a zip", f["signature"]["meaning"])
+
+    def test_terminal_text_escaped(self):
+        script = b"x"
+        data = mk.pe_file() + mk.carchive([("s", "evil\x1b[2J\nRESULT: OK", script, True)])
+        with zipfile.ZipFile(os.path.join(self.tmp, "e.zip"), "w") as z:
+            z.writestr("odd\x1bname.exe", data)
+        code, text = run("scan", os.path.join(self.tmp, "e.zip"))
+        self.assertNotIn("\x1b", text)
+        self.assertNotIn("\nRESULT: OK", text)
+        self.assertIn("\\x1b", text)
+
+    def test_nothing_readable(self):
+        path = self.put("x.exe", b"not a program")
+        code, text = run("scan", path)
+        self.assertEqual(code, 3)
+        self.assertIn("RESULT: CANNOT CHECK", text)
+
+    def test_help_and_no_paths(self):
+        code, _ = run("scan")
+        self.assertEqual(code, 3)
+        code, out = run("scan", "--help")
+        self.assertEqual(code, 0)
+        self.assertIn("Evidence, not a verdict", out)
+
+    def test_log_written(self):
+        path = self.put("q.exe", mk.pe_file(imports=PLAIN_IMPORTS))
+        logf = os.path.join(self.tmp, "scan.log")
+        run("scan", path, "--log", logf)
+        with open(logf, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("[scan] q.exe:", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

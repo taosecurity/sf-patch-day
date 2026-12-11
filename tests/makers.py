@@ -156,6 +156,108 @@ CLSF_PDB_TEXT = (b"\0D:\\build\\commonlibsf\\include\\RE\\Made.h\0RE::Alpha\0RE:
                  b"RE::Delta\0")
 
 
+# ---- scan: more parts of a program file --------------------------------------------------------------------------
+PE_SECTION_HEADER = 0x58 + 240  # where pe_file's one section header starts (64-bit)
+
+
+def set_dir(data, index, a, size):
+    """pe_file's bytes with data directory `index` set to (a, size). 4: certificate table (a file offset), 14: .NET."""
+    b = bytearray(data)
+    struct.pack_into("<II", b, 0x58 + 112 + 8 * index, a, size)
+    return bytes(b)
+
+
+def set_section(data, name=None, flags=None):
+    """pe_file's bytes with its section renamed (bytes, up to 8) and/or its characteristics set."""
+    b = bytearray(data)
+    if name is not None:
+        b[PE_SECTION_HEADER:PE_SECTION_HEADER + 8] = name.ljust(8, b"\0")
+    if flags is not None:
+        struct.pack_into("<I", b, PE_SECTION_HEADER + 36, flags)
+    return bytes(b)
+
+
+def der(tag, *parts):
+    body = b"".join(parts)
+    n = len(body)
+    if n < 0x80:
+        return bytes([tag, n]) + body
+    raw = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(raw)]) + raw + body
+
+
+def _der_name(cn, org=None):
+    rdn = lambda oid, text: der(0x31, der(0x30, der(0x06, oid), der(0x0C, text.encode())))  # noqa: E731
+    return der(0x30, rdn(b"\x55\x04\x03", cn), *([rdn(b"\x55\x04\x0a", org)] if org else []))
+
+
+def signature_blob(signer="Made-Up Signer", org="Made-Up Org", issuer="Made-Up CA", serial=b"\x01\x23"):
+    """A WIN_CERTIFICATE holding a made-up PKCS#7 SignedData: one certificate and one signer, no real signature."""
+    tbs = der(0x30, der(0xA0, der(0x02, b"\x02")), der(0x02, serial), der(0x30), _der_name(issuer),
+              der(0x30), _der_name(signer, org), der(0x30))
+    cert = der(0x30, tbs, der(0x30), der(0x03, b"\0"))
+    signer_info = der(0x30, der(0x02, b"\x01"), der(0x30, _der_name(issuer), der(0x02, serial)))
+    signed = der(0x30, der(0x02, b"\x01"), der(0x31), der(0x30, der(0x06, b"\x2b\x06\x01")), der(0xA0, cert),
+                 der(0x31, signer_info))
+    content = der(0x30, der(0x06, bytes.fromhex("2a864886f70d010702")), der(0xA0, signed))
+    blob = struct.pack("<IHH", 8 + len(content), 0x200, 2) + content
+    return blob + bytes(-len(blob) % 8)
+
+
+def signed_pe(data, blob=None, extra_after=b""):
+    """data with a certificate table appended and pointed to by directory 4."""
+    blob = signature_blob() if blob is None else blob
+    return set_dir(data + blob, 4, len(data), len(blob)) + extra_after
+
+
+def _marshal_str(s):
+    b = s.encode()
+    return (b"z" + bytes([len(b)]) if len(b) < 256 else b"a" + struct.pack("<i", len(b))) + b
+
+
+def marshal_toc(entries):
+    """A PYZ module list the way marshal writes it: [(name, (type, offset, size)), ...]."""
+    out = b"[" + struct.pack("<i", len(entries))
+    for name, typ, off, size in entries:
+        out += b")\x02" + _marshal_str(name) + b")\x03" + b"".join(b"i" + struct.pack("<i", v)
+                                                              for v in (typ, off, size))
+    return out
+
+
+def pyz(modules, toc_override=None):
+    """A PYZ archive: modules is [(name, code bytes)]; each is stored zlib-compressed."""
+    body, entries = bytearray(b"PYZ\0" + b"\x00\x0d\x0d\x0a" + bytes(4) + bytes(5)), []
+    for name, code in modules:
+        c = zlib.compress(code)
+        entries.append((name, 0, len(body), len(c)))
+        body += c
+    toc_at = len(body)
+    body += toc_override if toc_override is not None else marshal_toc(entries)
+    struct.pack_into("!i", body, 8, toc_at)
+    return bytes(body)
+
+
+def carchive(entries, pyver=312, toc_override=None, pkglen_delta=0):
+    """A PyInstaller package: entries is [(type code, name, data, compress)]; ends in the MEI cookie."""
+    body, toc = bytearray(), bytearray()
+    for code, name, data, compress in entries:
+        stored = zlib.compress(data) if compress else data
+        pos = len(body)
+        body += stored
+        nm = name.encode() + b"\0"
+        nm += bytes(-(18 + len(nm)) % 16)
+        toc += struct.pack("!IIIIBc", 18 + len(nm), pos, len(stored), len(data), int(compress),
+                           code.encode()) + nm
+    toc = toc_override if toc_override is not None else bytes(toc)
+    tocpos = len(body)
+    body += toc
+    cookie_size = struct.calcsize("!8sIIii64s")
+    pkglen = len(body) + cookie_size + pkglen_delta
+    body += struct.pack("!8sIIii64s", b"MEI\x0c\x0b\x0a\x0b\x0e", pkglen, tocpos, len(toc), pyver,
+                        b"python312.dll")
+    return bytes(body)
+
+
 # ---- Starfield plugins -----------------------------------------------------------------------------------------
 def sub(sig, data):
     return sig.encode("ascii") + struct.pack("<H", len(data)) + data

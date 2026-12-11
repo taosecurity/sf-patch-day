@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.0 (2026-12-10)
+
+### What's new
+
+A new command, `scan`, checks any downloaded Windows program or DLL, not only SFSE plugins, without running it. For
+each file it says what it is (native, .NET, a .NET launcher or single-file app, PyInstaller, an NSIS or Inno Setup
+installer, a self-extracting archive, UPX or another packer, Go, or an SFSE plugin). It says whether the file has an
+embedded signature, who the signature names, and whether Windows accepts it. Windows checks it offline, with
+revocation checks off and certificates from the PC's cache only. It lists what the file imports, with the same risk
+evidence as `dlls`, and its signs of going online: network imports, web addresses, host names and IP addresses in
+its text, network names it doesn't import, .NET network names, and, for PyInstaller programs, the app's entry
+scripts and the web addresses and network names in them. A PyInstaller program's contents are read in memory and
+never unpacked to disk or run. `--json`, `--show-strings` and `--list-bundle` give more detail.
+
+### Changed
+
+sf-patch-day now needs Python 3.11 or newer. Python 3.9 and 3.10 no longer get security fixes.
+
+### Example
+
+    > .\sf-patch-day.cmd scan "D:\Downloads\SomeTool\SomeTool.exe"
+    ...
+    == SomeTool.exe
+      what it is: 64-bit x64 Windows program, windowed (GUI); native code, nothing packed found
+      signed: no, no embedded signature (Windows signs its own files through catalogs, which this check doesn't read)
+      risk evidence (not a verdict): network (winhttp.dll: WinHttpConnect, WinHttpOpen, +8 more); process launch (CreateProcessW)
+      web addresses (1): https://api.github.com/repos/someone/SomeTool/releases/latest
+      network signs: network imports, web addresses
+    ...
+    RESULT: SCANNED (evidence only, not a verdict)
+
 ## 0.5.4 (2026-12-10)
 
 ### What's new

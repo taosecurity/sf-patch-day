@@ -3,7 +3,7 @@
 sf-patch-day tells you, after a Starfield update, which of your SFSE plugins still load and what each one waits
 for. For mod authors, it also says whether the update changed anything your mod relies on, so you know whether to
 rebuild it. And it lists which Creations were added, removed or updated since you last looked, so you know what to
-test.
+test. Before you trust a downloaded tool or mod DLL, `scan` tells you what it is, whether it's signed and whether it shows signs of going online.
 
 Download the latest zip from [Releases](https://github.com/taosecurity/sf-patch-day/releases), unzip it, open a
 Command Prompt in the folder (see [Install](#install)) and run:
@@ -66,7 +66,7 @@ What it promises:
 - It only reads. It never changes anything in the game folder, and it refuses to write its own files there.
 - It never connects to the internet.
 - It works with Steam and Game Pass installs, and with mods managed by Mod Organizer 2 or Vortex.
-- It runs on Windows and Linux (Proton installs too), with Python 3.9 or newer and nothing else.
+- It runs on Windows and Linux (Proton installs too), with Python 3.11 or newer and nothing else.
 
 This tool was built with [Claude Code](https://claude.com/claude-code).
 
@@ -79,6 +79,7 @@ This tool was built with [Claude Code](https://claude.com/claude-code).
 - [The mods file](#the-mods-file)
 - [creations: what a Creations update changed](#creations-what-a-creations-update-changed)
 - [fingerprint](#fingerprint)
+- [scan: what is this program?](#scan-what-is-this-program)
 - [Where things are: Steam, Game Pass, MO2 and Vortex](#where-things-are-steam-game-pass-mo2-and-vortex)
 - [Exit codes](#exit-codes)
 - [Logs](#logs)
@@ -89,7 +90,7 @@ This tool was built with [Claude Code](https://claude.com/claude-code).
 ## Install
 
 sf-patch-day is a Python program that uses only Python's standard library, so there is nothing else to install. It
-needs Python 3.9 or newer.
+needs Python 3.11 or newer.
 
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the
    installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type
@@ -543,6 +544,67 @@ the master has new records.
 ShatteredSpace.esm: probe FormID 176200 (highest own FLST/GLOB/KYWD/MISC/QUST/WEAP in its own group), highest own FormID 1764C2 (over all records)
 ```
 
+## scan: what is this program?
+
+`scan` reads a Windows program or DLL without running it and tells you what it is, whether it's signed, what it
+imports and whether it shows signs of going online. Use it on a downloaded tool or mod DLL before you trust it. It
+reads files, folders and zips; in folders and zips it reads every `.exe` and `.dll`.
+
+```
+> .\sf-patch-day.cmd scan "D:\Downloads\SomeTool\SomeTool.exe"
+sf-patch-day 0.6.0 scan
+Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
+
+== SomeTool.exe
+  file: 523,776 bytes, SHA-256 b32fe7e4...
+  what it is: 64-bit x64 Windows program, windowed (GUI); native code, nothing packed found
+  signed: no, no embedded signature (Windows signs its own files through catalogs, which this check doesn't read)
+  imports: 16 DLLs, 150 functions: kernel32.dll (42), winhttp.dll (10), ...
+  risk evidence (not a verdict): network (winhttp.dll: WinHttpConnect, WinHttpOpen, +8 more); process launch (CreateProcessW)
+  web addresses (1): https://api.github.com/repos/someone/SomeTool/releases/latest
+  network signs: network imports, web addresses
+  how sure: static signs show what it could do, not what it does
+
+Read 1 of 1 program file(s): 1 with network signs, 0 signed (0 valid on this PC).
+RESULT: SCANNED (evidence only, not a verdict)
+```
+
+(This example is shortened, and the tool's name is made up.)
+
+What each line means:
+
+- **what it is:** 32 or 64 bit, program or DLL, and how it was made. The list under it names what matters for
+  reading the rest: a **.NET** program (its native imports show only `mscoree.dll`; read it with a .NET decompiler
+  such as ILSpy), a **.NET launcher** or **single-file app**, **PyInstaller** (a Python app bundled in a program),
+  an **NSIS** or **Inno Setup** installer, a self-extracting archive, **UPX** or another packer (a code section
+  that looks compressed or encrypted), **Go**, or an **SFSE plugin** (run `dlls` for its version verdict).
+- **signed:** whether the file has an embedded Authenticode signature, who it claims to be from, and, on Windows,
+  whether Windows itself accepts it: `valid`, `untrusted` (often a self-made certificate), `modified` (the file
+  was changed after signing), `expired` and others, each with its meaning. Windows checks it offline: no
+  revocation check, and certificates come only from the PC's cache. A file inside a zip, or on Linux, is
+  reported as "not checked". Windows' own files are signed through catalogs, which this check doesn't read, so
+  they show as not signed.
+- **imports:** each imported DLL with its number of functions, and the same `risk evidence` line as `dlls`
+  (network, process launch, runtime DLL loading and code patching).
+- **web addresses, host names, IP-address-like text:** found in the file's text (plain and UTF-16). Version
+  numbers that look like addresses (1.0.0.0) are left out. Certificate, schema and license addresses are counted
+  as "usually harmless" and not listed (add `--show-strings` to see them). Addresses inside the signature itself
+  are skipped.
+- **network names in its text but not in its imports:** network DLL or function names written in the file but
+  not imported. A program that loads DLLs at run time can reach them this way.
+- **.NET network names:** for .NET programs, names such as `HttpClient` and `System.Net.Http`.
+- **PyInstaller bundle:** the Python version, the app's entry scripts, the other packages bundled (libraries, or
+  the app's own code), the network modules bundled (`urllib.request`, `socket` and others; bundled isn't proof
+  they're used), and web addresses and network names found in the app's own scripts. Add `--list-bundle` to list
+  everything bundled. The scripts are read as text, not decompiled.
+- **network signs:** a one-line summary. "web addresses only" usually means a home page or help link.
+- **how sure:** what limits the evidence, such as a packed file or a .NET program.
+
+Options: `--json` prints the report as JSON (each file's `what`, `built_with`, `signature`, `imports`, `risk`,
+`exports`, `text`, `pyinstaller`, `network_signs` and `how_sure`); `--show-strings` lists every address and name
+instead of the first 15; `--list-bundle` lists a PyInstaller program's contents. Exit 0 when every file was read,
+3 when a file or path couldn't be read (the others are still reported).
+
 ## Where things are: Steam, Game Pass, MO2 and Vortex
 
 Without `--game` or `--data`, sf-patch-day looks for the game in this order:
@@ -575,7 +637,7 @@ folders and shows them only to programs it starts:
 
 `creations` returns 0 when nothing changed or it saved a first copy, 1 when Creations were added, removed or
 updated, and 3 when it can't check. `drift init`, `drift snapshot` and `fingerprint` return 0 on success and 3 on a
-problem. Scripts should rely on the exit code. The rest of this section is for people who read the output from a
+problem. `scan` returns 0 when every file was read and 3 when one couldn't be; its findings never change the exit code. Scripts should rely on the exit code. The rest of this section is for people who read the output from a
 script:
 
 - The text reports of `dlls`, `drift check` and `creations`, and every failed run, end with a `RESULT:` line.
@@ -606,6 +668,8 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
   [What init finds in your scripts](#what-init-finds-in-your-scripts)).
 - `creations` can only show what changed between two copies of the catalog: it needs a copy saved before the
   update. It reads only the catalog, not the Creations' own files.
+- `scan` shows what a program could do, not what it does. A packed program, or one that loads code at run time, can hide more than its imports and text show. It reads a PyInstaller app's scripts as text and doesn't decompile them, and it doesn't look inside installers or .NET single-file bundles.
+- `scan` checks only embedded signatures, and only on Windows. Windows' own files, signed through catalogs, show as not signed.
 - It doesn't download updates, and it doesn't turn plugins off for you.
 - `--log` and `-o` refuse a path that names a plugin, archive or program file, a folder, a name with a colon, or one of
   the input files. Give a new `.txt`, `.log` or `.json` name instead.

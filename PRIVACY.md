@@ -4,16 +4,18 @@ sf-patch-day runs on your own computer, offline. It collects no data and sends n
 
 ## What it does not do
 
-- It makes no network connections.
+- It makes no network connections. `scan` asks Windows to check a signature with revocation checks off and
+  certificate downloads limited to the PC's cache, so that check stays offline too.
 - It has no telemetry, analytics, crash reporting or update checks.
-- It starts no other programs. It never loads or runs the DLLs it checks: it only reads their bytes (headers,
-  version data, export names, and the text it counts to name each plugin's framework).
+- It starts no other programs. It never loads or runs the DLLs or programs it checks: it only reads their bytes
+  (headers, version data, export and import names, signature data, and the text it searches). A PyInstaller
+  program's contents are decompressed in memory, never written to disk or run.
 - It loads sf-pex-tools' Python files only when a mods file lists script functions, from the folder you name with
   `--pex-tools`, the `SF_PEX_TOOLS` environment variable, or a `sf-pex-tools` folder next to its own folder.
 
 ## What it reads
 
-- the DLLs, zips, folders, mods files and baselines you name on the command line, and a PDB file with the same name
+- the DLLs, programs, zips, folders, mods files and baselines you name on the command line, and a PDB file with the same name
   next to a DLL (in the same folder or the same zip folder), when there is one;
 - the game folder: `Starfield.exe`'s and SFSE's version data, the folder names in the game folder, `Data` and
   `Data\SFSE` (to find the plugins folder in any spelling), the `Data\SFSE\Plugins` folder, the master plugins and

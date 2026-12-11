@@ -7,7 +7,7 @@ import os
 import sys
 import traceback
 
-from . import VERSION, creations, dlls, drift, log, paths, pe, pextools
+from . import VERSION, creations, dlls, drift, log, paths, pe, pextools, scan
 from . import plugin as plugin_module
 from .plugin import Plugin, PluginError, PROBE_TYPES
 
@@ -38,7 +38,8 @@ def where(p):
 def build_parser():
     ap = Parser(prog="sf-patch-day", description=(
         "After a Starfield update: which SFSE plugins still load (dlls), and did the update change what your mod "
-        "relies on (drift), and what a Creations update changed (creations). Read-only on the game folder. Options go after the command name."))
+        "relies on (drift), and what a Creations update changed (creations). Also: what a downloaded Windows "
+        "program or DLL is and whether it shows signs of going online (scan). Read-only on the game folder. Options go after the command name."))
     ap.add_argument("--version", action="version", version=f"sf-patch-day {VERSION}")
     sub = ap.add_subparsers(dest="cmd", metavar="command", parser_class=Parser)
 
@@ -102,6 +103,22 @@ def build_parser():
                                                        "copy")
     c.add_argument("--json", action="store_true", help="print the report as JSON")
     common(c)
+
+    s = sub.add_parser("scan", help="what a Windows program or DLL is, whether it's signed, what it imports and "
+                                    "whether it shows signs of going online", description=(
+        "Reads Windows programs and DLLs without running them and reports, for each: what it is (native, .NET, "
+        "PyInstaller, an installer, packed), whether it has an embedded signature and whether Windows accepts it "
+        "(checked offline), what it imports (with network, process launch, runtime DLL loading and code patching "
+        "imports named), and signs of network use (web addresses, host names, IP addresses, network names in its "
+        "text, .NET network names, and for PyInstaller programs the app's own scripts). Evidence, not a verdict. "
+        "Exit 0 all files read, 3 when a file or input couldn't be read."))
+    s.add_argument("paths", nargs="+", metavar="PATH",
+                   help="programs, DLLs, zips or folders (in folders and zips, .exe and .dll files are read)")
+    s.add_argument("--json", action="store_true", help="print the report as JSON")
+    s.add_argument("--show-strings", action="store_true", help="list every address and name found, not just the "
+                                                               "first 15")
+    s.add_argument("--list-bundle", action="store_true", help="for PyInstaller programs, list everything bundled")
+    common(s)
 
     f = sub.add_parser("fingerprint", help="a plugin's probe FormID and highest own FormID (for in-game checks)")
     f.add_argument("plugin", help="the plugin file, or a name looked up in --data and --plugin-dir")
@@ -293,6 +310,17 @@ def cmd_dlls(args):
         if no_folder_note:
             say(no_folder_note)
         for line in dlls.text_report(rep, how_version):
+            say(line)
+    return rep["exit"]
+
+
+def cmd_scan(args):
+    rep = scan.run(list(args.paths))
+    if args.json:
+        say(json.dumps(rep, indent=1))
+    else:
+        say(f"sf-patch-day {VERSION} scan")
+        for line in scan.text_report(rep, args.show_strings, args.list_bundle):
             say(line)
     return rep["exit"]
 
@@ -522,7 +550,7 @@ def missing_step(args, drift_step=False):
         pass
     sys.stdout.flush()  # the help first, so "see the help above" holds in a terminal
     what = ("no drift step given. Fix: run sf-patch-day drift init, snapshot or check" if is_drift else
-            "no command given. Fix: run sf-patch-day dlls, drift, creations or fingerprint")
+            "no command given. Fix: run sf-patch-day dlls, drift, creations, fingerprint or scan")
     print(f"RESULT: CANNOT CHECK: {what} (see the help above).", file=sys.stderr)
     return CANNOT
 
@@ -546,7 +574,7 @@ def main(argv=None):
         log.info("start", f"sf-patch-day {VERSION}, Python {sys.version.split()[0]}, {sys.platform}, "
                           f"args {argv or sys.argv[1:]}")
         code = {"dlls": cmd_dlls, "drift": cmd_drift, "creations": cmd_creations,
-                "fingerprint": cmd_fingerprint}[args.cmd](args)
+                "fingerprint": cmd_fingerprint, "scan": cmd_scan}[args.cmd](args)
         return code
     except (drift.DriftError, creations.CreationsError) as e:
         code = fail(str(e), getattr(e, "more", ()))

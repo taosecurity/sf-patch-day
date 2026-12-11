@@ -4,7 +4,9 @@
 
 - a named export's file offset (SFSE plugins export a data block called SFSEPlugin_Version), the export names, and
 - the file version from the version resource (VS_FIXEDFILEINFO), for Starfield.exe and sfse_loader.exe, and
-- the names a DLL imports (the import and delay-load tables), for the risk evidence.
+- the names a DLL imports (the import and delay-load tables), for the risk evidence, and
+- for scan: the machine, subsystem, section names, the .NET header and certificate table positions and where the
+  data after the last section starts.
 
 It reads headers, the export and import tables and the resource section only. No code is read, run or kept.
 """
@@ -37,8 +39,8 @@ class PE:
         pe = struct.unpack_from("<I", d, 0x3C)[0]
         if d[pe:pe + 4] != b"PE\0\0":
             raise PEError(f"{self.name}: not a Windows program file (no PE header)")
-        nsect = struct.unpack_from("<H", d, pe + 6)[0]
-        opt_size = struct.unpack_from("<H", d, pe + 20)[0]
+        self.machine, nsect = struct.unpack_from("<HH", d, pe + 4)
+        opt_size, self.characteristics = struct.unpack_from("<HH", d, pe + 20)
         opt = pe + 24
         magic = struct.unpack_from("<H", d, opt)[0]
         if magic not in (0x10B, 0x20B):
@@ -46,14 +48,49 @@ class PE:
         self.is64 = magic == 0x20B
         self.image_base = struct.unpack_from("<Q", d, opt + 24)[0] if self.is64 else \
             struct.unpack_from("<I", d, opt + 28)[0]
+        self.subsystem = struct.unpack_from("<H", d, opt + 68)[0]
         dd = opt + (112 if self.is64 else 96)
         n_dirs = struct.unpack_from("<I", d, dd - 4)[0]
         self.dirs = [struct.unpack_from("<II", d, dd + 8 * i) for i in range(min(n_dirs, 16))]
         self.sections = []
+        self.section_info = []  # (name bytes, raw offset, raw size, characteristics), for scan
         sh = opt + opt_size
         for i in range(nsect):
             vsize, va, rawsize, rawptr = struct.unpack_from("<IIII", d, sh + i * 40 + 8)
             self.sections.append((va, max(vsize, rawsize), rawptr, rawsize))
+            if i < MAX_SECTIONS:
+                flags = struct.unpack_from("<I", d, sh + i * 40 + 36)[0]
+                self.section_info.append((bytes(d[sh + i * 40:sh + i * 40 + 8]).rstrip(b"\0"), rawptr, rawsize,
+                                          flags))
+
+    @property
+    def is_dll(self):
+        return bool(self.characteristics & 0x2000)
+
+    def directory(self, index):
+        """(rva, size) of data directory `index`, or (0, 0) when the file has none."""
+        return self.dirs[index] if index < len(self.dirs) else (0, 0)
+
+    def is_dotnet(self):
+        """True when the file has a .NET (CLR) header: its code is .NET, and native imports show only mscoree.dll."""
+        return bool(self.directory(14)[0])
+
+    def certificate_table(self):
+        """(file offset, size) of the Authenticode certificate table, or None. Unlike the other directories, this one
+        holds a file offset, not an address."""
+        off, size = self.directory(4)
+        if not off or not size or off >= len(self.data) or size > len(self.data) - off:
+            return None
+        return off, size
+
+    def overlay_offset(self):
+        """Where the data after the last section starts (installers and PyInstaller keep their payload there), or
+        the file size when there is none."""
+        end = 0
+        for _va, _size, raw, rawsize in self.sections[:MAX_SECTIONS]:
+            if rawsize:
+                end = max(end, raw + rawsize)
+        return min(end, len(self.data))
 
     def off(self, rva):
         """File offset of a relative virtual address, or None when no section holds it."""

@@ -16,20 +16,25 @@ Use sf-patch-day after a Starfield game update, or before installing an SFSE plu
   relies on in a master plugin (exit 2 = rebuild).
 - `creations`: which Creations were added, removed or updated (version, title, files, size, achievement-friendly)
   since a copy of the game's `ContentCatalog.txt` saved on an earlier run.
+- `scan`: for any downloaded Windows program or DLL (not only SFSE plugins), what it is (native, .NET,
+  PyInstaller, installer, packed), whether it has an embedded signature and whether Windows accepts it (checked
+  offline), what it imports, and signs of going online (network imports, web addresses, IP addresses, network
+  names in its text, .NET network names, and web addresses in a PyInstaller app's own scripts). Evidence, not a
+  verdict; it never runs the file.
 
 Don't use it to edit plugins, turn mods on or off, or download anything. It does none of those.
 
 ## 2. Prerequisites
 
-- Python 3.9 or newer (`python --version`). No other packages.
+- Python 3.11 or newer (`python --version`). No other packages.
 - Optional, for drift only (init reading the mod's scripts, and the function checks of snapshot and check):
   sf-pex-tools 0.1.0 from https://github.com/taosecurity/sf-pex-tools/releases.
 
 ## 3. Install
 
 1. Download `sf-patch-day-<version>.zip` and its `.sha256` from https://github.com/taosecurity/sf-patch-day/releases.
-2. Check the hash: `certutil -hashfile sf-patch-day-0.5.4.zip SHA256` (Windows) or
-   `sha256sum sf-patch-day-0.5.4.zip` (Linux). It must match the `.sha256` file.
+2. Check the hash: `certutil -hashfile sf-patch-day-0.6.0.zip SHA256` (Windows) or
+   `sha256sum sf-patch-day-0.6.0.zip` (Linux). It must match the `.sha256` file.
 3. Unzip it. The folder holds `sf-patch-day.py`, `sf-patch-day.cmd` and `sf_patch_day\`.
 4. Optional: unzip sf-pex-tools 0.1.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
 
@@ -40,10 +45,11 @@ From the unzipped folder:
 ```
 python -I tests/test_sf_patch_day.py
 python -I tests/test_shared_cases.py
+python -I tests/test_scan.py
 ```
 
 It must end with `OK` (some tests say `skipped` when sf-pex-tools isn't installed; that's fine). Then
-`python -I sf-patch-day.py --version` prints `sf-patch-day 0.5.4`.
+`python -I sf-patch-day.py --version` prints `sf-patch-day 0.6.0`.
 
 ## 5. Common tasks
 
@@ -57,6 +63,8 @@ Options go after the command name.
 | Check one DLL (verdict and framework) | `python -I sf-patch-day.py dlls "<path to the .dll>"` |
 | Judge against a version not installed yet | `python -I sf-patch-day.py dlls --game-version 1.16.250` |
 | Name the game folder | `python -I sf-patch-day.py dlls --game "<folder holding Starfield.exe>"` |
+| What is this program, is it signed, does it go online | `python -I sf-patch-day.py scan "<path to the .exe, .dll, .zip or folder>"` |
+| The same, as JSON | `python -I sf-patch-day.py scan --json "<path>"` |
 | Check a Mod Organizer 2 mods folder | `python -I sf-patch-day.py dlls "%LOCALAPPDATA%\ModOrganizer\Starfield\mods"` |
 | Machine-readable report | add `--json` (dlls, drift check, creations) |
 | Start a mods file from a mod's plugin | `python -I sf-patch-day.py drift init "<MyMod.esm>" -o mods.json` |
@@ -92,7 +100,7 @@ is added.
 - Inputs: DLLs, zips and folders (dlls); a mods file, a baseline, the game's Data folder and optional
   `--plugin-dir` folders (drift); the game's `ContentCatalog.txt` (default `%LOCALAPPDATA%\Starfield`, for Steam
   and Game Pass) and a saved copy (default `%LOCALAPPDATA%\sf-patch-day\ContentCatalog-saved.txt`; Linux
-  `$XDG_STATE_HOME/sf-patch-day`) (creations).
+  `$XDG_STATE_HOME/sf-patch-day`) (creations); programs, DLLs, zips and folders (scan).
 - Outputs: a report on stdout. The text reports of `dlls`, `drift check` and `creations`, and every failed run, end with a
   `RESULT:` line. With `--json` a finished run prints only its JSON report (`dlls --json` can do so with exit 3,
   naming unreadable files under `problems`); a run that stops before its report prints plain text (WARNING lines,
@@ -117,12 +125,19 @@ is added.
   bad command. drift check 0 no change, 1 changed but unused, a name to check, a check skipped or a WARN about copies of a file,
   2 rebuild, 3 can't read or bad command. creations 0 no changes or a first copy saved, 1 changes, 3 can't check
   (catalog missing or broken, saved copy broken, or a refused `--saved`). init, snapshot and fingerprint: 0 done, 3
-  problem.
+  problem. scan 0 every file read, 3 a file or path couldn't be read (its findings never change the exit
+  code). The scan JSON has `files` (each with `what`, `built_with`, `signature`, `imports`, `risk`, `exports`,
+  `text`, `pyinstaller`, `network_signs`, `how_sure`, or `error`), `problems`, `summary` and `exit`.
 - Log: `--verbose` writes it to stderr; `--log <file>` writes it to a file. Off unless asked.
 
 ## 7. Limits
 
-- Read-only on the game folder. Never uploads anything; no network use at all.
+- Read-only on the game folder. Never uploads anything; no network use at all (scan's Windows signature check
+  runs offline).
+- scan is evidence, not a verdict: a packed program or one that loads code at run time can hide more than its
+  imports and text show. It doesn't decompile PyInstaller scripts or open installers and .NET single-file
+  bundles, and it checks only embedded signatures (Windows' own catalog-signed files show as not signed).
+  Report its findings as they are; never call a program safe or harmful from them alone.
 - creations compares two copies of the catalog only, so it needs a copy saved before the update; it doesn't read
   the Creations' own files.
 - Applies SFSE's loading rule only. A plugin that passes can still misbehave in game; "MAY FAIL" needs a test.

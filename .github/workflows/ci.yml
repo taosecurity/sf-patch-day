@@ -21,15 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ["3.9", "3.13"]
+        python: ["3.11", "3.13"]
         pex: ["with", "without"]
-        exclude:  # GitHub's current Ubuntu runner no longer offers 3.9; Windows still tests it
-          - os: ubuntu-latest
-            python: "3.9"
-        include:
-          - os: ubuntu-latest
-            python: "3.10"
-            pex: "with"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -49,12 +42,14 @@ jobs:
           if [ "${{ matrix.pex }}" = "with" ]; then export SF_PEX_TOOLS="$GITHUB_WORKSPACE/sf-pex-tools-dep"; fi
           python -I tests/test_sf_patch_day.py -v
           python -I tests/test_shared_cases.py -v
+          python -I tests/test_scan.py -v
       - name: Commands from AGENTS.md
         shell: bash
         run: |
           python -I sf-patch-day.py --version
           python -I sf-patch-day.py dlls --help
           python -I sf-patch-day.py drift check --help
+          python -I sf-patch-day.py scan --help
       - name: Release zip builds
         run: python -I build_release.py
       - name: Keep the checksum
