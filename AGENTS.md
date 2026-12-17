@@ -28,7 +28,7 @@ Don't use it to edit plugins, turn mods on or off, or download anything. It does
 
 - Python 3.11 or newer (`python --version`). No other packages.
 - Optional, for drift only (init reading the mod's scripts, and the function checks of snapshot and check):
-  sf-pex-tools 0.1.0 from https://github.com/taosecurity/sf-pex-tools/releases.
+  sf-pex-tools 0.2.0 from https://github.com/taosecurity/sf-pex-tools/releases.
 
 ## 3. Install
 
@@ -40,7 +40,7 @@ Don't use it to edit plugins, turn mods on or off, or download anything. It does
    or `sha256sum sf-patch-day-0.6.0.zip` (Linux). It must match the `.sha256` file.
 3. Unzip it. The zip holds one folder, `sf-patch-day-0.6.0\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
    `sf_patch_day\` inside. "The unzipped folder" below means that folder.
-4. Optional: unzip sf-pex-tools 0.1.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
+4. Optional: unzip sf-pex-tools 0.2.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
 
 ## 4. Prove the install works
 

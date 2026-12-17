@@ -107,7 +107,7 @@ needs Python 3.11 or newer.
 options you give it, so on Linux type `python3 -I sf-patch-day.py` instead. To check the install
 fully, run the tests: `python -I tests/test_sf_patch_day.py` and `python -I tests/test_shared_cases.py` (the shared house cases: damaged files, output paths, odd text). Each ends with `OK`.
 
-**Optional, for `drift` script reading and function checks only:** download [sf-pex-tools 0.1.0](https://github.com/taosecurity/sf-pex-tools/releases)
+**Optional, for `drift` script reading and function checks only:** download [sf-pex-tools 0.2.0](https://github.com/taosecurity/sf-pex-tools/releases)
 the same way and unzip it into a folder named `sf-pex-tools` next to the `sf-patch-day` folder. You can also point
 to it with `--pex-tools <folder>` or the `SF_PEX_TOOLS` environment variable.
 
