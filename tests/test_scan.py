@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Richard Bejtlich
 """Tests for sf-patch-day scan (0.6.0): made-up program files only (makers.py), nothing from anyone's program."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -492,6 +493,98 @@ class TestScanReport(Temp):
         with open(logf, encoding="utf-8") as f:
             text = f.read()
         self.assertIn("[scan] q.exe:", text)
+
+
+class TestCompare(Temp):
+    def zip(self, name, files):
+        path = os.path.join(self.tmp, name)
+        with zipfile.ZipFile(path, "w") as z:
+            for member, data in files.items():
+                z.writestr(member, data)
+        return path
+
+    def releases(self):
+        old = mk.pe_file(imports=PLAIN_IMPORTS, extra=b"\0https://old.example.org/a\0https://docs.mytool.org/v1\0")
+        new = bytearray(mk.pe_file(imports=NET_IMPORTS, extra=b"\0https://new.mytool.org/v2\0https://docs.mytool.org/v1\0"))
+        struct.pack_into("<I", new, 0x48, 86400)  # the link time
+        a = self.zip("tool-1.zip", {"tool-1/tool.exe": old, "tool-1/gone.txt": b"x", "tool-1/same.txt": b"same",
+                                    "tool-1/readme.txt": b"one"})
+        for name, data in (("tool.exe", bytes(new)), ("same.txt", b"same"), ("readme.txt", b"two"),
+                           ("extra.dll", mk.pe_file())):
+            self.put(os.path.join("tool-2", "tool-2", name), data)
+        return a, os.path.join(self.tmp, "tool-2"), old, bytes(new)
+
+    def test_files_imports_link_time_and_findings(self):
+        a, b, old, new = self.releases()
+        # Each side keeps everything in its own version folder, so names are compared inside it.
+        code, out = run("scan", "--compare", "--json", a, b)
+        rep = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(rep["top_folders_ignored"], {"old": "tool-1", "new": "tool-2"})
+        self.assertEqual([f["file"] for f in rep["added"]], ["extra.dll"])
+        self.assertEqual([f["file"] for f in rep["removed"]], ["gone.txt"])
+        self.assertEqual([f["file"] for f in rep["changed"]], ["readme.txt", "tool.exe"])
+        self.assertEqual(rep["unchanged"], 1)
+        exe = rep["changed"][1]
+        self.assertEqual((exe["old"]["sha256"], exe["new"]["sha256"]),
+                         (hashlib.sha256(old).hexdigest(), hashlib.sha256(new).hexdigest()))
+        p = exe["program"]
+        self.assertEqual(p["imports"], {"added": ["winhttp.dll!WinHttpConnect", "winhttp.dll!WinHttpOpen"],
+                                        "removed": ["kernel32.dll!ReadFile"]})
+        self.assertEqual(p["link_time"], {"old": 0, "new": 86400})
+        self.assertFalse(p["signature"]["changed"])
+        self.assertIn("https://new.mytool.org/v2", p["findings"]["web addresses"]["added"])
+        self.assertNotIn("https://docs.mytool.org/v1", p["findings"]["web addresses"]["added"])
+        self.assertIn("network imports", p["findings"]["network signs"]["added"])
+        code, text = run("scan", "--compare", a, b)
+        self.assertIn("link time: 1970-01-01 00:00:00 UTC -> 1970-01-02 00:00:00 UTC", text)
+        self.assertIn("imports added (2): winhttp.dll!WinHttpConnect, winhttp.dll!WinHttpOpen", text)
+        self.assertIn("RESULT: COMPARED: 1 added, 1 removed, 2 changed, 1 unchanged", text)
+
+    def test_same_release_and_signature_change(self):
+        exe = mk.pe_file(imports=PLAIN_IMPORTS)
+        a = self.zip("a.zip", {"t.exe": exe})
+        code, text = run("scan", "--compare", a, a)
+        self.assertEqual(code, 0)
+        self.assertIn("RESULT: COMPARED: 0 added, 0 removed, 0 changed, 1 unchanged", text)
+        b = self.zip("b.zip", {"T.exe": mk.signed_pe(exe)})  # the game's files don't care about letter case
+        code, text = run("scan", "--compare", a, b)
+        self.assertIn("signature: unsigned -> signed, Made-Up Signer (not confirmed), not checked", text)
+        self.assertIn("imports: the same", text)
+        self.assertIn("1 changed", text)
+
+    def test_unread_code_is_said(self):
+        marker = struct.pack("<Q", 0x1234) + scan.DOTNET_BUNDLE
+        a = self.zip("a.zip", {"s.exe": mk.pe_file(imports=PLAIN_IMPORTS, extra=marker + b"one")})
+        b = self.zip("b.zip", {"s.exe": mk.pe_file(imports=PLAIN_IMPORTS, extra=marker + b"two")})
+        code, text = run("scan", "--compare", a, b)
+        self.assertIn("findings: the same", text)
+        self.assertIn("how sure: .NET single-file app: the .NET code bundled inside wasn't read", text)
+
+    def test_problems(self):
+        exe = mk.pe_file(imports=PLAIN_IMPORTS)
+        a = self.zip("a.zip", {"t.exe": exe, "u.exe": exe})
+        b = self.zip("b.zip", {"t.exe": b"not a program", "u.exe": exe})
+        code, text = run("scan", "--compare", a, b)
+        self.assertEqual(code, 3)
+        self.assertIn("UNREADABLE", text)
+        self.assertIn("RESULT: COMPARED WITH PROBLEMS: 0 added, 0 removed, 1 changed, 1 unchanged", text)
+        for bad in ((a, os.path.join(self.tmp, "missing")), (a, self.put("plain.exe", exe))):
+            code, text = run("scan", "--compare", *bad)
+            self.assertEqual(code, 3)
+            self.assertIn("RESULT: CANNOT CHECK", text)
+            self.assertNotIn("REMOVED", text)  # one side unread is never "everything was removed"
+        for paths in ((a,), (a, b, a)):
+            code, text = run("scan", "--compare", *paths)
+            self.assertEqual(code, 3)
+            self.assertIn("RESULT: CANNOT CHECK: --compare takes two zips or folders", text)
+
+    def test_outside_text_escaped(self):
+        a = self.zip("a.zip", {"x": b"1"})
+        b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
+        code, text = run("scan", "--compare", a, b)
+        self.assertNotIn("\x1b", text)
+        self.assertNotIn("\nRESULT: OK", text)
 
 
 if __name__ == "__main__":

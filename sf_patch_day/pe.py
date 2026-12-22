@@ -42,6 +42,7 @@ class PE:
         if d[pe:pe + 4] != b"PE\0\0":
             raise PEError(f"{self.name}: not a Windows program file (no PE header)")
         self.machine, nsect = struct.unpack_from("<HH", d, pe + 4)
+        self.link_time = struct.unpack_from("<I", d, pe + 8)[0]  # seconds since 1970, or a build hash
         opt_size, self.characteristics = struct.unpack_from("<HH", d, pe + 20)
         opt = pe + 24
         magic = struct.unpack_from("<H", d, opt)[0]

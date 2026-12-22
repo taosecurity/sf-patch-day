@@ -111,13 +111,19 @@ def build_parser():
         "(checked offline), what it imports (with network, process launch, runtime DLL loading and code patching "
         "imports named), and signs of network use (web addresses, host names, IP addresses, network names in its "
         "text, .NET network names, and for PyInstaller programs the app's own scripts). Evidence, not a verdict. "
+        "With --compare, two zips or folders (an old and a new release) are compared instead: files added, removed "
+        "and changed by SHA-256, and for each changed program the imports added and removed, link time, signature "
+        "and changed findings. "
         "Exit 0 all files read, 3 when a file or input couldn't be read."))
     s.add_argument("paths", nargs="+", metavar="PATH",
                    help="programs, DLLs, zips or folders (in folders and zips, .exe and .dll files are read)")
+    s.add_argument("--compare", action="store_true",
+                   help="compare two zips or folders: scan --compare <old> <new>")
     s.add_argument("--json", action="store_true", help="print the report as JSON")
     s.add_argument("--show-strings", action="store_true", help="list every address and name found, not just the "
                                                                "first 15")
-    s.add_argument("--list-bundle", action="store_true", help="for PyInstaller programs, list everything bundled")
+    s.add_argument("--list-bundle", action="store_true", help="for PyInstaller programs, list everything bundled (not "
+                                                              "used with --compare)")
     common(s)
 
     f = sub.add_parser("fingerprint", help="a plugin's probe FormID and highest own FormID (for in-game checks)")
@@ -340,6 +346,18 @@ def cmd_dlls(args):
 
 
 def cmd_scan(args):
+    if args.compare:
+        if len(args.paths) != 2:
+            return fail(f"--compare takes two zips or folders, old then new; {len(args.paths)} given. Fix: run "
+                        f"sf-patch-day scan --compare <old> <new>.")
+        rep = scan.compare(*args.paths)
+        if args.json:
+            say(json.dumps(rep, indent=1))
+        else:
+            say(f"sf-patch-day {VERSION} scan --compare")
+            for line in scan.compare_report(rep, args.show_strings):
+                say(line)
+        return rep["exit"]
     rep = scan.run(list(args.paths))
     if args.json:
         say(json.dumps(rep, indent=1))

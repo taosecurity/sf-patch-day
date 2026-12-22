@@ -9,6 +9,7 @@ unpacked to disk or sent anywhere. The only outside call is Windows' own signatu
 offline.
 """
 import collections
+import datetime
 import hashlib
 import math
 import os
@@ -288,7 +289,9 @@ def text_signs(data, imports, is_dotnet, skip=None, modules=()):
             "dotnet_names": dotnet}
 
 
-def scan_one(item):
+def scan_one(item, full=False):
+    """One file's result. full: also a "full" part with what --compare needs: every imported function, every
+    export name and the link time."""
     out = {"file": item.label}
 
     def read(data):
@@ -316,6 +319,10 @@ def scan_one(item):
         except pe.PEError:
             exports = []
         r["exports"] = {"count": len(exports), "names": exports[:200]}
+        if full:
+            r["full"] = {"imports": sorted({f"{risk.clean(dll)}!{risk.clean(f)}" for dll, funcs, _d in entries
+                                            for f in funcs}),
+                         "exports": exports, "link_time": p.link_time}
         if r["risk"]["code_patching"]["note"] == risk.NOTE_PATCH:
             r["risk"]["code_patching"]["note"] = NOTE_PATCH
         cookie = pyinst.find(data, overlay)
@@ -406,6 +413,238 @@ def run(inputs):
                         "signed": sum(1 for r in results if r.get("signature", {}).get("embedded")),
                         "valid": sum(1 for r in results if r.get("signature", {}).get("status") == "valid")},
             "exit": exit_code}
+
+
+# ---- scan --compare: what changed between two releases ----------------------------------------------------------
+TEXT_KINDS = (("urls", "web addresses"), ("hosts", "host names"), ("ips", "IP-address-like text"),
+              ("named_not_imported", "network names in its text but not in its imports"),
+              ("dotnet_names", ".NET network names"))
+BUNDLE_KINDS = (("entry_scripts", "PyInstaller entry scripts"), ("binaries", "PyInstaller bundled DLLs and programs"),
+                ("other_packages", "PyInstaller other packages"), ("network_modules", "PyInstaller network modules"))
+
+
+def _sha256(item):
+    """(size, SHA-256) of a file on disk or a zip member, read in pieces and never unpacked to disk."""
+    h, size = hashlib.sha256(), 0
+    if item.member is None:
+        with open(item.path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+                size += len(chunk)
+    else:
+        with zipfile.ZipFile(item.path) as z, z.open(item.member) as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+                size += len(chunk)
+    return size, h.hexdigest()
+
+
+READ_ERRORS = (OSError, ValueError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, KeyError,
+               zlib.error, struct.error)
+
+
+def _listing(path, side):
+    """({name with / separators: Item}, [problems]) for every file in one zip or folder."""
+    files, problems = {}, []
+
+    def add(name, item):
+        if name in files:
+            problems.append((f"{side}: {name}", "listed twice in the zip; only the last copy is compared"))
+        files[name] = item
+
+    if os.path.isdir(path):
+        def unreadable(e):
+            problems.append((e.filename or path, f"can't be read ({e.strerror or e})"))
+        for root, dirs, names in os.walk(path, onerror=unreadable):
+            dirs.sort()
+            for f in sorted(names):
+                full = os.path.join(root, f)
+                name = os.path.relpath(full, path).replace(os.sep, "/")
+                add(name, dlls.Item(f"{side}: {name}", full))
+    elif os.path.isfile(path):
+        try:
+            with zipfile.ZipFile(path) as z:
+                for info in z.infolist():
+                    if not info.is_dir():
+                        name = info.filename.replace("\\", "/")
+                        add(name, dlls.Item(f"{side}: {name}", path, info.filename))
+        except (zipfile.BadZipFile, OSError, ValueError, struct.error, KeyError, RuntimeError, NotImplementedError,
+                EOFError, zlib.error) as e:
+            problems.append((path, f"not a readable zip ({e}); --compare takes two zips or folders"))
+            return None, problems
+    else:
+        problems.append((path, "no such file or folder"))
+        return None, problems
+    return files, problems
+
+
+def _wrapper(files):
+    """The one top folder that holds every file, or None."""
+    tops = {name.split("/", 1)[0] if "/" in name else None for name in files}
+    return tops.pop() if len(tops) == 1 else None
+
+
+def _added_removed(old, new):
+    old, new = list(dict.fromkeys(old)), list(dict.fromkeys(new))
+    a, b = set(old), set(new)
+    return {"added": [x for x in new if x not in a], "removed": [x for x in old if x not in b]}
+
+
+def _finding_lists(r):
+    """{what: [values]} for one program's findings."""
+    out = {"what it is": [r["what"]], "how it was made": [b["text"] for b in r["built_with"]],
+           "risk kinds": risk.found_kinds(r["risk"]), "code patching library text": r["risk"]["code_patching"]["text"],
+           "network signs": r["network_signs"], "exports": r["full"]["exports"]}
+    for key, title in TEXT_KINDS:
+        out[title] = r["text"][key]
+    b = r.get("pyinstaller") or {}
+    for key, title in BUNDLE_KINDS:
+        out[title] = list(b.get(key, []))
+    out["PyInstaller addresses and network names in its code"] = [
+        f"{s['where']}: {x}" for s in b.get("code_signs", []) for x in s.get("urls", []) + s.get("names", [])]
+    return out
+
+
+def _signature_changed(a, b):
+    keys = ["embedded", "signer", "organization", "issuer"]
+    # A file inside a zip is never checked, so "not checked" against a checked status isn't a change.
+    if "not checked" not in (a["status"], b["status"]):
+        keys.append("status")
+    return any(a[k] != b[k] for k in keys)
+
+
+def _program_changes(old_item, new_item):
+    a, b = scan_one(old_item, full=True), scan_one(new_item, full=True)
+    errors = [r["error"] for r in (a, b) if "error" in r]
+    if errors:
+        return {"error": "; ".join(errors)}
+    fa, fb = _finding_lists(a), _finding_lists(b)
+    findings = {k: _added_removed(fa[k], fb[k]) for k in fa}
+    return {"link_time": {"old": a["full"]["link_time"], "new": b["full"]["link_time"]},
+            "signature": {"old": a["signature"], "new": b["signature"],
+                          "changed": _signature_changed(a["signature"], b["signature"])},
+            "imports": _added_removed(a["full"]["imports"], b["full"]["imports"]),
+            "findings": {k: v for k, v in findings.items() if v["added"] or v["removed"]},
+            "how_sure": {"old": a["how_sure"], "new": b["how_sure"]},
+            "problems": [f"{side}: import table not fully read: {r['imports']['problem']}"
+                         for side, r in (("old", a), ("new", b)) if r["imports"]["problem"]]}
+
+
+def compare(old, new):
+    """What changed from one zip or folder to another: files by SHA-256, and for each changed program its imports,
+    link time, signature and findings."""
+    log.info("compare", f"old {old}, new {new}")
+    sides, problems = {}, []
+    for side, path in (("old", old), ("new", new)):
+        sides[side], found = _listing(path, side)
+        problems += found
+    rep = {"old": old, "new": new, "top_folders_ignored": None, "added": [], "removed": [], "changed": [],
+           "unchanged": 0}
+    usable = sides["old"] is not None and sides["new"] is not None
+    if usable:
+        # Release zips often wrap everything in a folder named after the version.
+        top = _wrapper(sides["old"]), _wrapper(sides["new"])
+        if None not in top and top[0].lower() != top[1].lower():
+            rep["top_folders_ignored"] = {"old": top[0], "new": top[1]}
+            sides = {side: {n.split("/", 1)[1]: i for n, i in files.items()} for side, files in sides.items()}
+        hashes, unread = {"old": {}, "new": {}}, set()
+        for side, files in sides.items():
+            for name, item in files.items():
+                try:
+                    hashes[side][name.lower()] = (name, item) + _sha256(item)
+                except READ_ERRORS as e:
+                    problems.append((item.label, f"can't be read ({e})"))
+                    unread.add(name.lower())
+        a, b = hashes["old"], hashes["new"]
+        for key in sorted((set(a) | set(b)) - unread):
+            if key not in a or key not in b:
+                name, _item, size, digest = (a.get(key) or b.get(key))
+                rep["removed" if key in a else "added"].append({"file": name, "size": size, "sha256": digest})
+            elif a[key][3] == b[key][3]:
+                rep["unchanged"] += 1
+            else:
+                name, item, size, digest = b[key]
+                entry = {"file": name, "old": {"size": a[key][2], "sha256": a[key][3]},
+                         "new": {"size": size, "sha256": digest}, "program": None}
+                if name.lower().endswith(KINDS_OF_FILE):
+                    entry["program"] = _program_changes(a[key][1], item)
+                    if "error" in entry["program"]:
+                        problems.append((name, entry["program"]["error"]))
+                rep["changed"].append(entry)
+    total = len(rep["added"]) + len(rep["removed"]) + len(rep["changed"]) + rep["unchanged"]
+    rep["problems"] = [{"path": p, "problem": m} for p, m in problems]
+    rep["summary"] = {"added": len(rep["added"]), "removed": len(rep["removed"]), "changed": len(rep["changed"]),
+                      "unchanged": rep["unchanged"]}
+    rep["exit"] = 3 if problems or not usable or not total else 0
+    log.info("compare", f"{rep['summary']}, {len(problems)} problem(s)")
+    return rep
+
+
+def _when(stamp):
+    return datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _signature_words(s):
+    if not s["embedded"]:
+        return "unsigned"
+    name = s["signer"] or "no signer name"
+    return f"signed, {name}{'' if s['signer_confirmed'] else ' (not confirmed)'}, {s['status']}"
+
+
+def compare_report(rep, show_all=False):
+    lines = ["Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a "
+             "verdict.", f"old: {rep['old']}", f"new: {rep['new']}"]
+    top = rep["top_folders_ignored"]
+    if top:
+        lines.append(f"each side keeps everything in one folder ({top['old']} and {top['new']}): names are compared "
+                     f"inside it")
+    for word, key in (("ADDED", "added"), ("REMOVED", "removed")):
+        for f in rep[key]:
+            lines.append(f"{word:8} {f['file']} ({f['size']:,} bytes, SHA-256 {f['sha256']})")
+    for c in rep["changed"]:
+        lines.append(f"CHANGED  {c['file']} ({c['old']['size']:,} -> {c['new']['size']:,} bytes)")
+        lines.append(f"  SHA-256 old {c['old']['sha256']}")
+        lines.append(f"  SHA-256 new {c['new']['sha256']}")
+        p = c["program"]
+        if p is None:
+            continue
+        if "error" in p:
+            lines.append(f"  UNREADABLE: {p['error']}")
+            continue
+        t = p["link_time"]
+        lines.append(f"  link time: {_when(t['old'])} -> {_when(t['new'])}" if t["old"] != t["new"] else
+                     f"  link time: {_when(t['new'])} in both")
+        s = p["signature"]
+        lines.append(f"  signature: {_signature_words(s['old'])} -> {_signature_words(s['new'])}" if s["changed"]
+                     else f"  signature: {_signature_words(s['new'])}; signer the same")
+        for word, key in (("added", "added"), ("removed", "removed")):
+            if p["imports"][key]:
+                lines.append(f"  imports {word} ({len(p['imports'][key])}): {_cut(p['imports'][key], show_all)}")
+        if not p["imports"]["added"] and not p["imports"]["removed"]:
+            lines.append("  imports: the same")
+        for title, d in p["findings"].items():
+            for key in ("added", "removed"):
+                if d[key]:
+                    lines.append(f"  {title} {key} ({len(d[key])}): {_cut(d[key], show_all)}")
+        if not p["findings"]:
+            lines.append("  findings: the same")
+        lines += [f"  NOTE: {x}" for x in p["problems"]]
+        # "The same" is only as good as what was read: say what wasn't, for either side.
+        lines.append(f"  how sure: {'; '.join(dict.fromkeys(p['how_sure']['new'] + p['how_sure']['old']))}")
+    for p in rep["problems"]:
+        lines.append(f"PROBLEM: {p['path']}: {p['problem']}")
+    if any(f["file"].lower().endswith(KINDS_OF_FILE) for f in rep["added"]):
+        lines.append("Added programs aren't looked into here: run scan on them.")
+    sm = rep["summary"]
+    lines.append("")
+    counts = f"{sm['added']} added, {sm['removed']} removed, {sm['changed']} changed, {sm['unchanged']} unchanged"
+    if not sum(sm.values()):
+        lines.append("RESULT: CANNOT CHECK (nothing could be compared; see the lines above)" if rep["problems"] else
+                     "RESULT: CANNOT CHECK (no files found in what was given)")
+    else:
+        word = "COMPARED" if rep["exit"] == 0 else "COMPARED WITH PROBLEMS"
+        lines.append(f"RESULT: {word}: {counts} (evidence only, not a verdict)")
+    return [log.show(x) for x in lines]
 
 
 # ---- the text report ---------------------------------------------------------------------------------------------
