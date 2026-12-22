@@ -1240,7 +1240,8 @@ class TestDrift(Temp):
         self.assertNotIn("Next: add the quest stages", out)  # not the line that sends you straight to snapshot
         code, out = run("drift", "snapshot", "--mods", out_file, "-o", self.base, "--data", self.data)
         self.assertEqual(code, 3)
-        self.assertIn('"masters" is empty, so there is nothing to watch', out)
+        self.assertIn('"masters" is empty, so there is nothing to watch: add at least one master with the records, '
+                      'quest stages, script functions or replaced scripts your mod relies on', out)
         self.assertFalse(os.path.exists(self.base))
         # A file with no "masters" at all keeps the format message.
         self.assertIn("at least one plugin", drift.validate_mods({"mod": "x.esm"})[0])
@@ -3471,7 +3472,7 @@ class TestProgramIsNeverAnOutput(Temp):
                 with self.subTest(f"{argv[0]} {name}"):
                     code, text = run(*argv)
                     self.assertEqual(code, 3, text)
-                    self.assertIn("has the name of a plugin, archive or program", text)
+                    self.assertIn("has the name of a plugin, archive, script or program", text)
                     with open(path, "rb") as f:
                         self.assertEqual(f.read(), mk.pe_file())
 
@@ -3495,7 +3496,7 @@ class TestProgramNameIsReadFromTheFullPath(Temp):
                 with self.subTest(f"{argv[0]} {name}{tail}"):
                     code, text = run(*argv)
                     self.assertEqual(code, 3, text)
-                    self.assertIn("has the name of a plugin, archive or program", text)
+                    self.assertIn("has the name of a plugin, archive, script or program", text)
                     with open(path, "rb") as f:
                         self.assertEqual(f.read(), mk.pe_file())
 

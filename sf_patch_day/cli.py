@@ -247,7 +247,7 @@ def check_output(args):
         if os.path.isdir(path):
             why = "is a folder, not a file"
         elif os.path.splitext(name.rstrip(". "))[1].lower() in NOT_FOR_OUTPUT:
-            why = "has the name of a plugin, archive or program, which a report never is"
+            why = "has the name of a plugin, archive, script or program, which a report never is"
         elif os.name == "nt" and ":" in os.path.splitdrive(path)[1]:
             why = "has a colon in the file name (Windows would write to a hidden stream)"
         elif getattr(args, "compare", False) and any(os.path.isdir(p) and inside(path, p) for p in args.paths):

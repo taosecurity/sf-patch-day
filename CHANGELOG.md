@@ -28,7 +28,7 @@ Made-up files. The mods file says `record` for `records`, the snapshot was taken
 - `drift check` reported a replaced script as CHANGED when it was only compiled again and the baseline was taken with another sf-pex-tools version. It still says `ACTION`, and now says that this may be the reason. If your baseline was taken before 0.9.0, it doesn't name the version: run `check` again with the sf-pex-tools version you used for the snapshot, or compare the script by hand. 0.8.0 and 0.8.1 have this bug.
 - `drift check` passed over a misspelled key in the mods file, so what was under it was never checked. 0.7.0, 0.8.0 and 0.8.1 have this bug: run `check` with 0.9.0 and read its `WARN` lines.
 - `dlls` said a plugin "can load DLLs" when the only such import was `GetProcAddress`. 0.8.0 and 0.8.1 have this bug.
-- `drift init` didn't name replaced scripts in its messages on what to add to the mods file. 0.8.0 and 0.8.1 have this bug.
+- `drift init` didn't name replaced scripts in its messages on what to add to the mods file. Neither did the message that `snapshot` and `check` print for a mods file with an empty `masters`. 0.8.0 and 0.8.1 have this bug.
 - `scan --compare` said "findings: the same" when usually harmless addresses had changed, without saying so. 0.8.0 and 0.8.1 have this.
 - `scan` could miss a host name or address in a Windows string table, or show a host name, IP address or web address with an extra character. 0.8.1 has this bug. 0.6.0, 0.7.0 and 0.8.0 show the extra character on web addresses too.
 
