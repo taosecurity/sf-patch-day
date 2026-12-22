@@ -6,7 +6,7 @@ prints that line. Everything runs the real command line as a child process (pyth
 shows up as a traceback or an exit code and never takes the test run down. Made-up names only.
 
 What each set is run against:
-  1 out-paths      --log (every command) and -o (drift init, drift snapshot)
+  1 out-paths      --log, -o (drift init, drift snapshot) and creations --saved
   2 damaged-inputs --mods (drift snapshot), --baseline (drift check), --catalog (creations)
   3 damaged-plugins the plugin given to fingerprint, with the set's folder as --data
   4 terminal-text  a master name in a mods file (drift snapshot), and a plugin name given to fingerprint
@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SHARED = os.path.join(HERE, "shared")
 sys.path.insert(0, ROOT)
-from sf_patch_day import cli  # noqa: E402
+from sf_patch_day import cli, creations  # noqa: E402
 
 LAUNCHER = os.path.join(ROOT, "sf-patch-day.py")
 WINDOWS = os.name == "nt"
@@ -145,6 +145,14 @@ def _make_out_path_test(case, option):
             # a creations run: the input (when the case has one) is the catalog file the run reads
             args = ["creations", "--catalog", inp or os.path.join(T, "missing-catalog.txt"),
                     "--saved", os.path.join(T, "saved.txt"), "--log", out]
+        elif option == "--saved":
+            # the catalog is the case's input, or a made-up one in a folder of its own (--saved can't sit beside it)
+            catalog = inp
+            if not catalog:
+                os.makedirs(os.path.join(T, "game-catalog"))
+                catalog = self.mods_file(os.path.join(T, "game-catalog", "ContentCatalog.txt"),
+                                         json.dumps({creations.HEADER: {"Version": "1.1"}}))
+            args = ["creations", "--catalog", catalog, "--saved", out]
         else:
             mods = inp or self.mods_file(os.path.join(T, "mods-in.json"))  # the input is the mods file
             args = ["drift", "snapshot", "--mods", mods, "--data", data, "-o", out]
@@ -156,12 +164,14 @@ def _make_out_path_test(case, option):
             with open(inp, encoding="utf-8", newline="") as f:
                 self.assertEqual(f.read(), "input", "the input was changed")
         if case["expect"] == "write":
-            self.assertTrue(os.path.isfile(out), f"the file was not written (exit {code}): {so}{se}")
-            if option == "-o":
+            self.assertTrue(os.path.isfile(out) and os.path.getsize(out) > 0,
+                            f"the file was not written (exit {code}): {so}{se}")
+            if option in ("-o", "--saved"):
                 self.assertIn(code, OK + FINDING, so + se)
         else:
             self.assertIn(code, REFUSE, f"expected a refusal, got exit {code}: {so}{se}")
-            self.assertIn(option, so + se, "the message doesn't name the option")
+            self.assertTrue(any(line.startswith("RESULT: CANNOT CHECK:") and option in line
+                                for line in (so + se).splitlines()), f"no RESULT line names {option}: {so}{se}")
             for link in case.get("links", []):
                 with open(os.path.join(T, link["to"]), encoding="utf-8") as f:
                     self.assertEqual(f.read(), "input", "written through a link")
@@ -172,7 +182,7 @@ def _make_out_path_test(case, option):
 
 _OUT = _load("out-paths.json")
 for _c in _OUT["cases"]:
-    for _opt in ("--log", "-o"):
+    for _opt in ("--log", "-o", "--saved"):
         setattr(OutPathTests, "test_%s_%s" % (_opt.strip("-"), _c["id"].replace("-", "_")),
                 _make_out_path_test(_c, _opt))
 
