@@ -2751,5 +2751,25 @@ class TestColonOnlyOnWindows(Temp):
                 cli.check_output(args)
 
 
+class TestSavedIsCheckedLikeAnOutput(Temp):
+    """(0.7.0) creations --saved is written, so it gets the same refusals as --log and -o."""
+
+    def test_saved_names(self):
+        cat = self.p("game", "ContentCatalog.txt")
+        write(cat, mk.catalog({"a": mk.creation("Example Hats")}))
+        for name in ("MyMod.esm", "MyMod - Main.ba2") + (("saved.txt:hidden",) if os.name == "nt" else ()):
+            code, text = run("creations", "--catalog", cat, "--saved", self.p(name))
+            self.assertEqual(code, 3, f"{name}: {text}")
+            self.assertIn("--saved", text)
+            self.assertFalse(os.path.exists(self.p(name)), name)
+
+    def test_saved_still_works_twice(self):
+        cat, saved = self.p("game", "ContentCatalog.txt"), self.p("mine", "saved.txt")
+        write(cat, mk.catalog({"a": mk.creation("Example Hats")}))
+        for _ in range(2):  # the second run reads an existing --saved file
+            code, text = run("creations", "--catalog", cat, "--saved", saved)
+            self.assertEqual(code, 0, text)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

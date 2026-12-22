@@ -217,13 +217,16 @@ def _same_target(a, b):
 
 
 def check_output(args):
-    """Refuses a --log or -o/--out path that would destroy something: a game or mod file name (.esm, .ba2, .dll and
+    """Refuses a --log, -o/--out or creations --saved path that would destroy something: a game or mod file name (.esm, .ba2, .dll and
     the like), a folder, on Windows a file-stream name (a colon in the name), or a file that is also one of the run's
     inputs (the same file in other letter case, through a .. segment, a trailing dot, or a link). Nothing is written
     first."""
     ins = [getattr(args, n) for n in INPUT_OPTIONS if isinstance(getattr(args, n, None), str)]
     ins += [p for p in (getattr(args, "paths", None) or []) if isinstance(p, str)]
-    for label, path in (("--log", getattr(args, "log", None)), ("-o/--out", getattr(args, "out", None))):
+    written = [("--log", getattr(args, "log", None)), ("-o/--out", getattr(args, "out", None))]
+    if getattr(args, "cmd", None) == "creations":
+        written.append(("--saved", args.saved))
+    for label, path in written:
         if not path:
             continue
         name = os.path.basename(path.rstrip("/\\"))
@@ -235,7 +238,7 @@ def check_output(args):
         elif os.name == "nt" and ":" in os.path.splitdrive(path)[1]:
             why = "has a colon in the file name (Windows would write to a hidden stream)"
         else:
-            for i in ins:
+            for i in ([x for x in ins if x != path] if label == "--saved" else ins):
                 try:
                     same = os.path.exists(path) and os.path.exists(i) and os.path.samefile(path, i)
                 except OSError:
