@@ -787,6 +787,20 @@ class TestCompare(Temp):
             self.assertIn("  signature: signed, Small Shop, valid -> signed, Small Shop (not confirmed), not checked" +
                           end + "\n", text)
 
+    def test_addresses_that_run_into_the_next_text(self):
+        def notes(old, new, go=False):
+            mark = b"\xff Go buildinf:" + bytes(16) if go else b""
+            a, b = (self.zip(n, {"t.exe": mk.set_section(mk.pe_file(extra=mark + text), flags=0xC0000040)})
+                    for n, text in (("a.zip", old), ("b.zip", new)))
+            return [x for x in run("scan", "--compare", a, b)[1].splitlines() if x.startswith("  NOTE: ")]
+
+        address = b"\0https://api.mytool.org/v1"
+        ran_on = notes(address + b"bytes.Buffer: too large\0", address + b"invalid slot number\0")
+        self.assertEqual(len(ran_on), 1)
+        self.assertIn("the same address can be listed as both added and removed", ran_on[0])
+        self.assertEqual(notes(address + b"\0", address + b"\0https://docs.mytool.org/\0"), [])  # one more address
+        self.assertEqual(len(notes(address + b"\0", address + b"\0api.mytool.org\0", go=True)), 1)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

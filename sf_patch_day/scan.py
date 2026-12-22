@@ -543,6 +543,18 @@ def _not_read(r):
         ["stopped at the decompression limit: not everything bundled was read"] if b.get("cut") else [])
 
 
+def _run_together(a, b, findings):
+    """A note when the changed addresses may be unchanged ones with other text after them, or nothing."""
+    urls, hosts = findings["web addresses"], findings["host names"]
+    is_go = any(x["key"] == "go" for r in (a, b) for x in r["built_with"])
+    if urls["added"] and urls["removed"] or is_go and (urls["added"] + urls["removed"] +
+                                                       hosts["added"] + hosts["removed"]):
+        return ["an address is read up to the next space or zero byte. Go and Rust programs store their texts back to "
+                "back, so there it can end with the start of another text, and the same address can be listed as both "
+                "added and removed: compare the starts of the addresses"]
+    return []
+
+
 def _program_changes(old_item, new_item):
     a, b = scan_one(old_item, full=True), scan_one(new_item, full=True)
     errors = [r["error"] for r in (a, b) if "error" in r]
@@ -556,7 +568,8 @@ def _program_changes(old_item, new_item):
             "imports": _added_removed(a["full"]["imports"], b["full"]["imports"]),
             "findings": {k: v for k, v in findings.items() if v["added"] or v["removed"]},
             "how_sure": {"old": a["how_sure"], "new": b["how_sure"]},
-            "problems": [f"{side}: {x}" for side, r in (("old", a), ("new", b)) for x in _not_read(r)]}
+            "problems": [f"{side}: {x}" for side, r in (("old", a), ("new", b)) for x in _not_read(r)] +
+            _run_together(a, b, findings)}
 
 
 def compare(old, new):
