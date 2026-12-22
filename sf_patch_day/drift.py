@@ -184,11 +184,11 @@ def script_functions(tools, ba2_path, scripts):
 
 
 def replaced_copies(tools, master, dirs, wanted):
-    """{script: {"archive", "sha256", "code_sha256", "size"} or None when no archive holds it}: the master's own copy
+    """{script: {"archive", "sha256", "code_sha256"} or None when no archive holds it}: the master's own copy
     of each script a mod replaces, from the last of its archives that holds one, as in scripts.analyze. Only the
     master's archives are read, never a loose file, which may be the mod's. code_sha256 is the hash of sf-pex-tools'
-    listing: the file itself also holds the compile time and a name table in a new order each time, so it differs
-    after every recompile."""
+    listing, in lower case: the file itself also holds the compile time and a name table in a new order each time, so it
+    differs after every recompile, and the compiler can change the case of names and text."""
     from .scripts import own_archives
     ba2, pex = tools.ba2, tools.pex
     out = dict.fromkeys(wanted)
@@ -226,8 +226,7 @@ def replaced_copies(tools, master, dirs, wanted):
                     out[script] = {
                         "archive": os.path.basename(path),
                         "sha256": hashlib.sha256(data).hexdigest(),
-                        "code_sha256": hashlib.sha256(code.encode("utf-8", "surrogateescape")).hexdigest(),
-                        "size": len(data)}
+                        "code_sha256": hashlib.sha256(code.lower().encode("utf-8", "surrogateescape")).hexdigest()}
                     log.info("drift", f"{path}: {script}: {len(data)} bytes, replaced by the mod")
         except (ba2.BA2Error, OSError) as e:
             raise DriftError(f"{path}: {e}")

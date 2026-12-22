@@ -369,7 +369,7 @@ any of them changed.
    master the plugin lists, which it notes as possibly damaged or unusual, and nothing from the scripts), it writes
    a mods file with nothing in it yet and says so: add at least one entry before you run `snapshot`.
 2. `snapshot` records facts about each listed record: its FormID, type, a hash of its contents, its quest stages
-   and condition count, the argument count of each listed script function, and the size and hashes (of the
+   and condition count, the argument count of each listed script function, and two hashes (of the
    file and of its code) of the master's own copy of each script your mod replaces. Take it when your mod is built and
    working. Keep `mods.json` and `baseline.json` with your mod's source.
 3. `check` compares the installed masters with the baseline.
@@ -430,7 +430,7 @@ can't find on its summary line, and `check` compares records again only after th
 snapshot's line for typos.
 
 The baseline holds only sizes, hashes, FormIDs, stage numbers, condition counts and function names. It never holds
-record contents or script code (for a replaced script it holds only two hashes and a size), so you can keep it in a
+record contents or script code (for a replaced script it holds only two hashes), so you can keep it in a
 public repository.
 
 ## The mods file
@@ -471,7 +471,8 @@ When your mod ships its own copy of a master's script, the game runs your copy, 
 master's script doesn't reach your players. `check` tells you when that happens. `snapshot` reads the master's own
 copy of each script listed under `replaces`, from that master's archives (`<Master> - <name>.ba2`), never from a
 loose file, and `check` compares the code. A script that was only compiled again, or only moved to another archive
-of the same master, counts as unchanged. When one of the master's archives can't be read, or none is found, both
+of the same master, counts as unchanged. So does one where only upper and lower case differ, also in text, because
+the compiler can change that by itself. When one of the master's archives can't be read, or none is found, both
 commands stop with exit 3 and name it. They also stop when sf-pex-tools can't read a listed script: sf-pex-tools
 0.2.0 can't read one that checks for an array type (`is Form[]`). Take that script out of `replaces` and compare it
 by hand. Opening all of Starfield's general archives added about 25 seconds to each run on one PC.

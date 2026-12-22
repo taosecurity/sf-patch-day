@@ -1644,9 +1644,9 @@ class TestDriftReplacedScripts(Temp):
         with open(self.base, encoding="utf-8") as f:
             got = json.load(f)["masters"]["TestMaster.esm"]["replaces"]
         self.assertEqual(got, {self.API: {
-            "archive": "TestMaster - Main.ba2", "sha256": hashlib.sha256(self.old_api).hexdigest(), "size": len(self.old_api),
+            "archive": "TestMaster - Main.ba2", "sha256": hashlib.sha256(self.old_api).hexdigest(),
             "code_sha256": hashlib.sha256("\n".join(
-                TOOLS.pex.listing(self.old_api, self.API, ignore_debug=True)).encode()).hexdigest()}})
+                TOOLS.pex.listing(self.old_api, self.API, ignore_debug=True)).lower().encode()).hexdigest()}})
         code, out = self.drift("check")
         self.assertEqual(code, 0, out)
         self.assertIn("1 script(s) ScriptMod.esm replaces: the master's copy is unchanged", out)
@@ -1666,6 +1666,22 @@ class TestDriftReplacedScripts(Temp):
         code, out = self.drift("check")
         self.assertEqual(code, 0, out)
         self.assertIn("the master's copy is unchanged", out)
+
+    def test_a_recompiled_copy_in_other_letter_case_is_unchanged(self):
+        # The compiler can change the case of names and text when it compiles the same source again.
+        def api(name, param, text):
+            return mk.pex(name, "TM:Base", functions=[("Ping", [(param, "Int")], [("s", "String")],
+                                                       [("assign", ["ident:s", "str:" + text])])])
+        self.archive(api("TM:Api", "aiValue", "Door open"))
+        self.init_and_snapshot()
+        self.archive(api("tm:api", "aivalue", "door open"))
+        code, out = self.drift("check")
+        self.assertEqual(code, 0, out)
+        self.assertIn("the master's copy is unchanged", out)
+        self.archive(api("tm:api", "aivalue", "door shut"))
+        code, out = self.drift("check")
+        self.assertEqual(code, 2, out)
+        self.assertIn("CHANGED in TestMaster - Main.ba2", out)
 
     def test_the_same_file_is_unchanged_when_the_listing_differs(self):
         # A later sf-pex-tools may list the same code in other words.
