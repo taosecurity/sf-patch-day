@@ -7,12 +7,16 @@
    DLL: pattern text such as "48 8B ?? ?? E8 ??", scanner words such as "FindPattern", and type names holding
    Pattern, Scanner or SigScan. Without any, the report says the claim is unbacked.
 2. Framework hints, for DLLs the framework module can't place: the libraries its type names come from, SFSE's
-   plugin API types, and its own Address Library reader and game version check messages (quoted, escaped, cut).
+   plugin API types, its own Address Library reader and game version check messages (quoted, escaped, cut), the
+   file name of its PDB, and how many type names each outermost namespace has.
 
-Only names from the fixed tables below are printed, except the quoted messages, which are escaped and cut. Every
-pattern has a fixed upper length and no nested repeats, so each scan is linear in the file size.
+Names from the file are printed only as the quoted messages and the PDB name (both escaped and cut) and as
+namespace names that are plain identifiers; the rest comes from the fixed tables below. Every pattern has a fixed
+upper length and no nested repeats, so each scan is linear in the file size.
 """
 import re
+
+from . import pe
 
 MAX_ITEMS = 2     # quotes per kind of message
 QUOTE_CUT = 80    # characters kept of each quoted message
@@ -96,7 +100,13 @@ ASCII_TEXT = re.compile(rb"(?<=\0)[\x01-\x7f]{8,400}(?=\0)")  # a NUL-bounded AS
 READER_WORDS = re.compile(r"address library|addresslib|versionlib", re.I)
 CHECK_WORDS = re.compile(r"game version|runtime version|unsupported version|version mismatch|wrong version|"
                          r"supported version", re.I)
-NONE_LINE = "    framework hints: none (a stripped or packed DLL leaves none)"
+FIRST_FAMILIES = ("std", "RE", "REL")  # listed first: the C++ library's and CommonLibSF's
+MAX_FAMILIES = 8                       # namespaces named on the line
+TEMPLATE_PDB = "sfseplugin.pdb"
+TEMPLATE_NOTE = "the name a plain SFSE plugin template gives; a hint, not proof"
+# A whole type name, to its NUL. RTTI above stops at a "<", which would cut off a lambda template's namespace.
+FULL_NAME = re.compile(rb"\.\?A[VUW]([\x21-\x7e]{1,2000})\0")
+_IDENTIFIER = re.compile(rb"[A-Za-z_][A-Za-z0-9_]{0,39}")
 
 
 def quote(text, at=0):
@@ -132,6 +142,52 @@ def messages(data):
     return reader, check, counts[0], counts[1]
 
 
+def rtti_families(data):
+    """({outermost namespace (or outer class): type names in it}, type names not counted there). The names not
+    counted are the global ones and those this simple reading can't place. A mangled name ends "@<outermost>@@".
+    In a template's name that last part can be a template argument instead, so a template is counted only under
+    std, RE, REL or a namespace that another type name shows."""
+    names = set()
+    for m in FULL_NAME.finditer(data):
+        names.add(m.group(1))
+        if len(names) >= MAX_SEEN:
+            break
+    outer = {}
+    for name in names:
+        parts = name[:-2].split(b"@") if name.endswith(b"@@") else []
+        if len(parts) > 1 and _IDENTIFIER.fullmatch(parts[-1]):
+            outer[name] = parts[-1].decode("ascii")
+    known = set(FIRST_FAMILIES) | {f for name, f in outer.items() if b"?$" not in name}
+    families, other = {}, 0
+    for name in names:
+        family = outer.get(name)
+        if family in known:
+            families[family] = families.get(family, 0) + 1
+        else:
+            other += 1
+    return families, other
+
+
+def _families_text(families, other):
+    if not families and not other:
+        return "no RTTI"
+    order = sorted(families, key=lambda f: (f not in FIRST_FAMILIES,
+                                            FIRST_FAMILIES.index(f) if f in FIRST_FAMILIES else -families[f], f))
+    parts = [f"{f} {families[f]}" for f in order[:MAX_FAMILIES]]
+    rest = order[MAX_FAMILIES:]
+    if rest:
+        parts.append(f"{_plural(len(rest), 'more namespace', 'more namespaces')} with {sum(families[f] for f in rest)}")
+    if other:
+        parts.append(f"other {other}")
+    return "RTTI families " + ", ".join(parts)
+
+
+def _pdb_name(data):
+    """The PDB file name the DLL records, escaped and cut like a quoted message, or None."""
+    name = pe.PE(data).pdb_name()
+    return None if name is None else quote(name)
+
+
 def framework_hints(data, types=None):
     """The JSON 'framework_hints' part, plus 'counts' for the log (the caller removes it)."""
     types = type_names(data) if types is None else types
@@ -149,6 +205,7 @@ def framework_hints(data, types=None):
     return {"libraries": [lib for lib in LIBRARIES if lib in libs],
             "sfse_api_types": [t for t in SFSE_API_TYPES if t in api],
             "address_library_text": reader, "version_check_text": check,
+            "pdb_name": _pdb_name(data), **dict(zip(("rtti_families", "rtti_other"), rtti_families(data))),
             "counts": {"type_names": len(types), "other_sfse_types": unknown_api, "reader_messages": n_reader,
                        "check_messages": n_check}}
 
@@ -165,4 +222,8 @@ def hints_line(h):
         parts.append("its own Address Library reader text: " + ", ".join(f'"{q}"' for q in h["address_library_text"]))
     if h["version_check_text"]:
         parts.append("its own game version check text: " + ", ".join(f'"{q}"' for q in h["version_check_text"]))
-    return "    framework hints: " + "; ".join(parts) if parts else NONE_LINE
+    if h["pdb_name"]:
+        note = f" ({TEMPLATE_NOTE})" if h["pdb_name"].lower() == TEMPLATE_PDB else ""
+        parts.append(f"PDB name {h['pdb_name']}{note}")
+    parts.append(_families_text(h["rtti_families"], h["rtti_other"]))
+    return "    framework hints: " + "; ".join(parts)

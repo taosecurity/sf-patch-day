@@ -78,7 +78,7 @@ def _import_tables(body, sect_va, imports, bits):
     return imp, delay
 
 
-def pe_file(export=None, block=b"", file_version=None, extra=b"", imports=(), bits=64):
+def pe_file(export=None, block=b"", file_version=None, extra=b"", imports=(), bits=64, pdb_path=None):
     """A minimal PE (64-bit, or 32-bit with bits=32): one section holding an export table (export name, or a list
     of names, each -> block) and/or a VS_FIXEDFILEINFO, import tables (see _import_tables), plus `extra` bytes (for
     example a string)."""
@@ -118,6 +118,12 @@ def pe_file(export=None, block=b"", file_version=None, extra=b"", imports=(), bi
         body += bytes(32)  # stands in for the resource directory before the version data
         body += struct.pack("<IIII", 0xFEEF04BD, 0x10000, a << 16 | b_, c << 16 | d) + bytes(36)
         rsrc_rva, rsrc_size = sect_va + rsrc_at, len(body) - rsrc_at
+    debug = (0, 0)
+    if pdb_path is not None:  # a debug directory of one CodeView entry: "RSDS", a GUID, an age and the PDB path
+        at = len(body)
+        record = b"RSDS" + bytes(20) + pdb_path + b"\0"
+        body += struct.pack("<IIHHIIII", 0, 0, 0, 0, 2, len(record), sect_va + at + 28, sect_raw + at + 28) + record
+        debug = (sect_va + at, 28)
     body += extra
     while len(body) % 0x200:
         body += b"\0"
@@ -134,6 +140,7 @@ def pe_file(export=None, block=b"", file_version=None, extra=b"", imports=(), bi
     struct.pack_into("<II", head, opt + dd, exp_rva, exp_size)
     struct.pack_into("<II", head, opt + dd + 8, *imp)
     struct.pack_into("<II", head, opt + dd + 16, rsrc_rva, rsrc_size)
+    struct.pack_into("<II", head, opt + dd + 8 * 6, *debug)
     struct.pack_into("<II", head, opt + dd + 8 * 13, *delay)
     sh = opt + opt_size
     head[sh:sh + 8] = b".rdata\0\0"
@@ -143,9 +150,9 @@ def pe_file(export=None, block=b"", file_version=None, extra=b"", imports=(), bi
 
 def sfse_plugin(**kw):
     """An SFSE plugin; exports: more export names besides SFSEPlugin_Version (for example b"SFSEPlugin_Load")."""
-    extra, imports = kw.pop("extra", b""), kw.pop("imports", ())
+    extra, imports, pdb_path = kw.pop("extra", b""), kw.pop("imports", ()), kw.pop("pdb_path", None)
     names = [b"SFSEPlugin_Version"] + list(kw.pop("exports", ()))
-    return pe_file(names, version_block(**kw), extra=extra, imports=imports)
+    return pe_file(names, version_block(**kw), extra=extra, imports=imports, pdb_path=pdb_path)
 
 
 # Made-up text that stands in for what each framework leaves in a DLL (the paths and names are invented).

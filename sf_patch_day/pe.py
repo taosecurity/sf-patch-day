@@ -5,11 +5,13 @@
 - a named export's file offset (SFSE plugins export a data block called SFSEPlugin_Version), the export names, and
 - the file version from the version resource (VS_FIXEDFILEINFO), for Starfield.exe and sfse_loader.exe, and
 - the names a DLL imports (the import and delay-load tables), for the risk evidence, and
+- the file name of the PDB the debug directory records, for the framework hints, and
 - for scan: the machine, subsystem, section names, the .NET header and certificate table positions and where the
   data after the last section starts.
 
-It reads headers, the export and import tables and the resource section only. No code is read, run or kept.
+It reads headers, the export and import tables, the debug directory and the resource section only. No code is read, run or kept.
 """
+import re
 import struct
 
 
@@ -257,6 +259,26 @@ class PE:
                 f"read"] if dll_limit else []) + ([f"reading stopped at the limit of {MAX_THUNKS:,} function entries; "
                                                    f"the rest isn't read"] if self._stopped else [])
         return out, skipped, "; ".join(why) or None
+
+    def pdb_name(self):
+        """The file name (no folders) of the PDB the file's debug directory records, or None. A damaged or missing
+        record is None: the name is only a hint. A file with more than MAX_SECTIONS sections isn't looked up."""
+        rva, size = self.directory(6)
+        if not rva or len(self.sections) > MAX_SECTIONS:
+            return None
+        start = self.off(rva)
+        if start is None:
+            return None
+        try:
+            for i in range(min(size // 28, 16)):  # IMAGE_DEBUG_DIRECTORY entries
+                kind, length, _va, raw = struct.unpack_from("<4I", self.data, start + i * 28 + 12)
+                if kind != 2 or self.data[raw:raw + 4] != b"RSDS":  # CodeView, PDB 7.0
+                    continue
+                path = bytes(self.data[raw + 24:raw + min(length, 1024)]).split(b"\0")[0]  # after GUID and age
+                return re.split(r"[\\/]", path.decode("utf-8", "replace"))[-1] or None
+        except struct.error:
+            pass
+        return None
 
     def file_version(self):
         """(major, minor, build, revision) from the version resource, or None. Looks for the VS_FIXEDFILEINFO

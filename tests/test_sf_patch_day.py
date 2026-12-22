@@ -720,7 +720,7 @@ class TestRisk(Temp):
         self.assertIn("NOT AN SFSE PLUGIN     Helper.dll\n    risk evidence (not a verdict): process launch "
                       "(ShellExecuteW) [also opens web pages and folders]\n    why:", out)  # a helper DLL gets it too
         self.assertIn("    framework: can't tell (no CommonLibSF or SFSE source signs); Address Library: no signs\n"
-                      "    framework hints: none (a stripped or packed DLL leaves none)\n"
+                      "    framework hints: no RTTI\n"
                       "    risk evidence (not a verdict): network (ws2_32.dll: WSAStartup); code patching "
                       "(VirtualProtect) [most SFSE plugins have this (SFSE's hooks need it)]\n    why:", out)
         self.assertIn("Frameworks: CommonLibSF 0, plain SFSE 0, can't tell 2\nRisk evidence: network 1, process launch "
@@ -850,7 +850,8 @@ HINT_TEXT = (b"\0.?AVlogger@spdlog@@\0.?AVformat_error@v10@fmt@@\0.?AVtable@v3@t
 HINT_LINE = ('    framework hints: libraries spdlog, fmt, toml (CommonLibSF plugins use spdlog and fmt, but so do '
              'others); SFSE plugin API types (SFSETaskInterface); its own Address Library reader text: "Made Address '
              'Library file is for another game version: "; its own game version check text: "Only game version '
-             '9.9.9 runs this made-up plugin"')
+             '9.9.9 runs this made-up plugin"; RTTI families SFSETaskInterface 1, fmt 1, mylib 1, spdlog 1, toml 1, '
+             'other 1')
 
 
 class TestFrameworkHints(Temp):
@@ -862,11 +863,13 @@ class TestFrameworkHints(Temp):
         self.assertEqual(r["framework_hints"], {
             "libraries": ["spdlog", "fmt", "toml"], "sfse_api_types": ["SFSETaskInterface"],
             "address_library_text": ["Made Address Library file is for another game version: "],
-            "version_check_text": ["Only game version 9.9.9 runs this made-up plugin"]})
+            "version_check_text": ["Only game version 9.9.9 runs this made-up plugin"], "pdb_name": None,
+            "rtti_families": {"spdlog": 1, "fmt": 1, "toml": 1, "mylib": 1, "SFSETaskInterface": 1},
+            "rtti_other": 1})
         self.assertEqual(hints.hints_line(r["framework_hints"]), HINT_LINE)
         # Without spdlog or fmt there is no note; parts with nothing are left out.
         r = self.one("Boost.dll", mk.sfse_plugin(extra=b"\0.?AVerror@json@boost@@\0"))
-        self.assertEqual(hints.hints_line(r["framework_hints"]), "    framework hints: libraries boost")
+        self.assertEqual(hints.hints_line(r["framework_hints"]), "    framework hints: libraries boost; RTTI families boost 1")
 
     def test_quotes_escaped_cut_and_capped(self):
         long = b"Only game version 1 is supported, " + b"x" * 100
@@ -902,9 +905,37 @@ class TestFrameworkHints(Temp):
     def test_none_found(self):
         r = self.one("Bare.dll", mk.sfse_plugin())
         self.assertEqual(r["framework_hints"], {"libraries": [], "sfse_api_types": [], "address_library_text": [],
-                                                "version_check_text": []})
-        self.assertEqual(hints.hints_line(r["framework_hints"]),
-                         "    framework hints: none (a stripped or packed DLL leaves none)")
+                                                "version_check_text": [], "pdb_name": None, "rtti_families": {},
+                                                "rtti_other": 0})
+        self.assertEqual(hints.hints_line(r["framework_hints"]), "    framework hints: no RTTI")
+
+    def test_pdb_name(self):
+        """Only the file name is shown, never the folders; SFSEPlugin.pdb is named as the template's."""
+        r = self.one("Tpl.dll", mk.sfse_plugin(pdb_path=b"C:\\Users\\Made Up\\build/SFSEPlugin.pdb"))
+        self.assertEqual(r["framework_hints"]["pdb_name"], "SFSEPlugin.pdb")
+        self.assertEqual(hints.hints_line(r["framework_hints"]), "    framework hints: PDB name SFSEPlugin.pdb (the "
+                         "name a plain SFSE plugin template gives; a hint, not proof); no RTTI")
+        r = self.one("Own.dll", mk.sfse_plugin(pdb_path=b"Own\x1b.pdb"))
+        self.assertEqual(hints.hints_line(r["framework_hints"]), "    framework hints: PDB name Own\\x1b.pdb; no RTTI")
+        # A debug record that points outside the file gives no name, not an error.
+        data = mk.sfse_plugin(pdb_path=b"Cut.pdb")
+        r = self.one("Cut.dll", mk.set_dir(data, 6, 0x900000, 28))
+        self.assertIsNone(r["framework_hints"]["pdb_name"])
+
+    def test_rtti_families(self):
+        names = [b"Plain@@", b"a@std@@", b"b@std@@", b"Thing@RE@@", b"Id@REL@@", b"x@inner@mine@@", b"y@mine@@",
+                 b"?$vector@HV?$allocator@H@std@@@std@@", b"?$Box@H@mine@@",
+                 b"?$Global@PEAX@@",  # a global template: "PEAX" is its argument, not a namespace
+                 b"?$_Func_impl@V<lambda_1>@@@std@@", b"z@?A0x1234abcd@@"]
+        extra = b"\0" + b"".join(b".?AV" + n + b"\0" for n in names)
+        r = self.one("Fam.dll", mk.sfse_plugin(extra=extra))
+        h = r["framework_hints"]
+        self.assertEqual((h["rtti_families"], h["rtti_other"]), ({"std": 4, "RE": 1, "REL": 1, "mine": 3}, 3))
+        self.assertIn("RTTI families std 4, RE 1, REL 1, mine 3, other 3", hints.hints_line(h))
+        many = b"\0" + b"".join(b".?AVt@ns%d@@\0" % i for i in range(11))
+        line = hints.hints_line(self.one("Many.dll", mk.sfse_plugin(extra=many))["framework_hints"])
+        self.assertIn(", ns6 1, 3 more namespaces with 3", line)
+        self.assertNotIn("ns8", line)
 
     def test_report_counts_log_and_exit(self):
         folder = self.p("Plugins")
