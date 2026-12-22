@@ -274,7 +274,7 @@ def text_signs(data, imports, is_dotnet, skip=None, modules=(), full=False):
     """Network signs in the file's text (ASCII and UTF-16). skip: (offset, size) of the certificate table, whose
     certificate addresses (OCSP, CRL, the signer's web site) aren't the program's own. modules: a PyInstaller
     bundle's dotted module names, which look like host names. is_dotnet: look for .NET network names. full: every
-    find, with no limit per list (two cut lists can't be compared)."""
+    find, with no limit per list (two cut lists can't be compared), and host names that are also in a web address."""
     most, few = (None, None) if full else (MAX_FOUND, 40)
     ranges = [(0, len(data))] if not skip else [(0, skip[0]), (skip[0] + skip[1], len(data))]
     # Real and harmless addresses are kept apart before the limit, so harmless ones can't crowd out real ones.
@@ -282,7 +282,7 @@ def text_signs(data, imports, is_dotnet, skip=None, modules=(), full=False):
                               _find(URL_W, data, ranges, True, most, lambda u: not harmless(u))))[:most]
     harmless_urls = list(dict.fromkeys(_find(URL_A, data, ranges, False, most, harmless) +
                                        _find(URL_W, data, ranges, True, most, harmless)))[:most]
-    url_hosts = {_host(u) for u in urls + harmless_urls}
+    url_hosts = set() if full else {_host(u) for u in urls + harmless_urls}
     mods = _dotted_prefixes(modules)
     hosts = _find(HOST, data, ranges, limit=most,
                   keep=lambda h: h not in url_hosts and not harmless(h) and h not in mods)

@@ -726,6 +726,14 @@ class TestCompare(Temp):
                              "signature: signed, Small Shop (not confirmed), modified -> signed, Small Shop (not "
                              "confirmed), not checked")
 
+    def test_host_name_beside_its_web_address(self):
+        bare, both = b"\0api.mytool.org\0", b"\0api.mytool.org\0https://api.mytool.org/v1\0"
+        a = self.zip("a.zip", {"t.exe": mk.pe_file(imports=PLAIN_IMPORTS, extra=bare)})
+        b = self.zip("b.zip", {"t.exe": mk.pe_file(imports=PLAIN_IMPORTS, extra=both)})
+        rep = json.loads(run("scan", "--compare", "--json", a, b)[1])
+        self.assertEqual(rep["changed"][0]["program"]["findings"],
+                         {"web addresses": {"added": ["https://api.mytool.org/v1"], "removed": []}})
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
