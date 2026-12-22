@@ -522,7 +522,7 @@ This run uses made-up files. The master's update gave a function of the replaced
 ```
 > .\sf-patch-day.cmd drift init MyMod\MyMod.esm -o mods.json --data Data
 wrote mods.json: 0 overridden record(s), 0 master script function(s) your scripts call and 0 master quest(s) they set stages on, in 1 master(s)
-  read 1 of your mod's own script(s) with sf-pex-tools 0.4.0 (C:\Tools\sf-pex-tools)
+  read 1 of your mod's own script(s) with sf-pex-tools 0.5.1 (C:\Tools\sf-pex-tools)
   ExampleCreation.esm: 0 record(s), 1 script(s) your mod replaces
 Next: check the file, add anything else your mod relies on, then run drift snapshot (with sf-pex-tools, for the script checks).
 
