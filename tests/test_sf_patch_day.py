@@ -2848,6 +2848,23 @@ class TestSFSERefuses(Temp):
             self.assertEqual(self.judge(name=name, address=4, structure=8, compatible=[V244])["verdict"], dlls.LOCKED)
             self.assertEqual(self.judge(name=name, address=4, structure=8, compatible=[V300])["verdict"], dlls.WORKS)
 
+    def test_sfse_version_is_checked_last(self):
+        old, new = mk.game_version(0, 2, 21), mk.game_version(0, 2, 30)
+        self.assertEqual(self.judge(sfse=old, sfse_required=new, compatible=[V244])["verdict"], dlls.LOCKED)
+        self.assertEqual(self.judge(sfse=old, sfse_required=new, al=False, address=4, structure=8)["verdict"],
+                         dlls.NEEDS_AL)
+        self.assertEqual(self.judge(sfse=old, sfse_required=new, compatible=[V300])["verdict"], dlls.NEEDS_SFSE)
+
+    def test_address_library_before_version_list(self):
+        """SFSE stops at the missing file; the report also says that the file alone won't be enough."""
+        r = self.judge(al=False, address=4, compatible=[V244])
+        self.assertEqual(r["verdict"], dlls.NEEDS_AL)
+        self.assertIn("lists only 1.16.244, so SFSE will still refuse it", r["reason"])
+        self.assertIn("until its author releases an update", r["what_to_do"])
+        r = self.judge(al=False, address=4, structure=8)
+        self.assertNotIn("still refuse", r["reason"])
+        self.assertEqual(r["what_to_do"], dlls.WHAT_TO_DO[dlls.NEEDS_AL])
+
 
 def _bash():
     """bash, or on Windows the one that comes with Git (plain bash.exe there is WSL)."""
