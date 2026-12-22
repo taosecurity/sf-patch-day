@@ -652,6 +652,16 @@ class TestCompare(Temp):
         self.assertEqual(rep["changed"][0]["program"]["findings"]["web addresses"],
                          {"added": ["https://first.mytool.org/", "https://last.mytool.org/"], "removed": []})
 
+    def test_unread_bundle_parts_are_said(self):
+        damaged = [("z", "BAD.pyz", b"not a module list", False)]
+        a = self.zip("a.zip", {"t.exe": pyi_program(b"one")})
+        b = self.zip("b.zip", {"t.exe": pyi_program(b"two", extra_entries=damaged)})
+        with mock.patch.object(pyinst, "MAX_ENTRY_OUT", 2):
+            code, text = run("scan", "--compare", a, b)
+        self.assertIn("NOTE: new: bundled files that couldn't be read: BAD.pyz", text)
+        self.assertNotIn("NOTE: old: bundled files", text)
+        self.assertIn("NOTE: old: stopped at the decompression limit: not everything bundled was read", text)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

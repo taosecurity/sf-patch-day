@@ -528,6 +528,14 @@ def _signature_changed(a, b):
     return any(a[k] != b[k] for k in keys)
 
 
+def _not_read(r):
+    """What of one program couldn't be read, in plain words."""
+    b = r.get("pyinstaller") or {}
+    return ([f"import table not fully read: {r['imports']['problem']}"] if r["imports"]["problem"] else []) + (
+        [f"bundled files that couldn't be read: {_cut(b['unreadable'], False)}"] if b.get("unreadable") else []) + (
+        ["stopped at the decompression limit: not everything bundled was read"] if b.get("cut") else [])
+
+
 def _program_changes(old_item, new_item):
     a, b = scan_one(old_item, full=True), scan_one(new_item, full=True)
     errors = [r["error"] for r in (a, b) if "error" in r]
@@ -541,8 +549,7 @@ def _program_changes(old_item, new_item):
             "imports": _added_removed(a["full"]["imports"], b["full"]["imports"]),
             "findings": {k: v for k, v in findings.items() if v["added"] or v["removed"]},
             "how_sure": {"old": a["how_sure"], "new": b["how_sure"]},
-            "problems": [f"{side}: import table not fully read: {r['imports']['problem']}"
-                         for side, r in (("old", a), ("new", b)) if r["imports"]["problem"]]}
+            "problems": [f"{side}: {x}" for side, r in (("old", a), ("new", b)) for x in _not_read(r)]}
 
 
 def compare(old, new):
