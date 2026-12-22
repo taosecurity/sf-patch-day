@@ -541,6 +541,18 @@ class TestCompare(Temp):
         self.assertIn("imports added (2): winhttp.dll!WinHttpConnect, winhttp.dll!WinHttpOpen", text)
         self.assertIn("RESULT: COMPARED: 1 added, 1 removed, 2 changed, 1 unchanged", text)
 
+    def test_cpp_and_ordinal_names_are_readable(self):
+        # C++ names hold ? and @, and an import by number is #n: both print as written; a control character doesn't.
+        cpp = "?width@ios_base@std@@QEBA_JXZ"
+        a = self.zip("a.zip", {"m.dll": mk.pe_file(imports=PLAIN_IMPORTS)})
+        b = self.zip("b.zip", {"m.dll": mk.pe_file(export=[cpp.encode()], imports=[
+            *PLAIN_IMPORTS, ("msvcp140.dll", [cpp, "Odd\x1bName"], False), ("ws2_32.dll", [111], False)])})
+        code, text = run("scan", "--compare", a, b)
+        self.assertEqual(code, 0)
+        self.assertIn(f"imports added (3): msvcp140.dll!{cpp}, msvcp140.dll!Odd\\x1bName, ws2_32.dll!#111", text)
+        self.assertIn(f"exports added (1): {cpp}", text)
+        self.assertIn(f"exports: 1: {cpp}", run("scan", b)[1])
+
     def test_same_release_and_signature_change(self):
         exe = mk.pe_file(imports=PLAIN_IMPORTS)
         a = self.zip("a.zip", {"t.exe": exe})

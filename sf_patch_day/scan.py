@@ -315,12 +315,12 @@ def scan_one(item, full=False):
         r["imports"]["per_dll"] = {risk.clean(dll): len(f) for dll, f, _d in entries}
         r["risk"] = risk.assess(entries, data)
         try:
-            exports = sorted(risk.clean(n.decode("latin-1")) for n in p.export_names())
+            exports = sorted(n.decode("latin-1") for n in p.export_names())  # the text reports escape them
         except pe.PEError:
             exports = []
         r["exports"] = {"count": len(exports), "names": exports[:200]}
         if full:
-            r["full"] = {"imports": sorted({f"{risk.clean(dll)}!{risk.clean(f)}" for dll, funcs, _d in entries
+            r["full"] = {"imports": sorted({f"{risk.clean(dll)}!{f}" for dll, funcs, _d in entries
                                             for f in funcs}),
                          "exports": exports, "link_time": p.link_time}
         if r["risk"]["code_patching"]["note"] == risk.NOTE_PATCH:
