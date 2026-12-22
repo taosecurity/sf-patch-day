@@ -694,7 +694,8 @@ What each line means:
   (network, process launch, runtime DLL loading and code patching).
 - **web addresses, host names, IP-address-like text:** found in the file's text (plain and UTF-16). Version
   numbers that look like addresses (1.0.0.0) are left out, and so is UTF-16 address-like text right after a name that
-  ends in "Version" (the entries of a program's version resource). Certificate, schema and license addresses are counted
+  ends in "Version" (the entries of a program's version resource). A host name or address kept in a Windows string
+  table can be missed or shown with an extra character. Certificate, schema and license addresses are counted
   as "usually harmless" and not listed (add `--show-strings` to see them). Addresses inside the signature itself
   are skipped.
 - **network names in its text but not in its imports:** network DLL or function names written in the file but

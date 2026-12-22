@@ -1,13 +1,13 @@
 # Changelog
 
-## 0.8.1 (unreleased)
+## 0.8.1 (2026-12-22)
 
 ### Fixes
 
 - `drift check` didn't compare a function that you added to the mods file after the snapshot, didn't say so, and could end in `RESULT: no change (exit 0)`. It now prints `SKIP` (exit 1) and names each function that the baseline doesn't hold. 0.7.0 and 0.8.0 have this bug. If you used one of them, run `drift check` again with 0.8.1. Compare each function it names with the call in your own script, by hand, and rebuild if they differ. Only then take a new baseline with `snapshot --force`. If you already took a new baseline after an update, `check` can't name these functions, so compare by hand every function you added to the mods file.
 - `drift check` said "no rebuild needed" about a record that you added to the mods file after the snapshot, although it didn't compare that record and the update may have changed it. It now prints `SKIP` and names each such record, also for a master that the baseline doesn't hold, and for a record that the snapshot didn't find (a wrong type in the mods file, for example). The exit code was 1 and stays 1. 0.7.0 and 0.8.0 have this bug.
-- `drift check` also said "no rebuild needed" when an update removed a record or function that the baseline doesn't hold. It now prints `SKIP`, names it, and says to check the name or look for its removal. A function that the snapshot looked for and didn't find is still a `NOTE`, once you take a baseline with 0.8.1. 0.7.0 and 0.8.0 have this bug.
-- `scan` didn't find bare host names and IP addresses stored as UTF-16 text, so `scan --compare` could report the same findings for a program whose server had changed. Both find them now. Address-like text in a program's version entries is left out. 0.7.0 and 0.8.0 have this bug.
+- `drift check` also said "no rebuild needed" when an update removed a record or function that the baseline doesn't hold. It now prints `SKIP`, names it, and says to check the name or look for its removal. A record or function that the snapshot looked for and didn't find, and that still isn't there, is a `NOTE`. For a function, that needs a baseline taken with 0.8.1. 0.7.0 and 0.8.0 have this bug.
+- `scan` didn't find bare host names and IP addresses stored as UTF-16 text, so `scan --compare` could report the same findings for a program whose server had changed. Both find them now. UTF-16 address-like text right after a name that ends in "Version" (the entries of a program's version resource) is left out. 0.7.0 and 0.8.0 have this bug.
 - `--log`, `-o` and `creations --saved` didn't refuse the name of an `.exe` file, although the README said they refuse program files. With `--log`, the program was replaced by the log. All three refuse an `.exe` name now. 0.7.0 and 0.8.0 have this bug.
 
 ### Example

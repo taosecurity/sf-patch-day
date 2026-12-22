@@ -1,5 +1,22 @@
 # sf-patch-day: audits
 
+## Release review of 0.8.1 (2026-12-22)
+
+Range v0.8.0..c42e50e (public repo): `drift check` names what it didn't compare, `scan` finds UTF-16 host names and addresses, and an `.exe` name is refused as an output. Two rounds of `/code-review high` and one of `/security-review`; the last round of each was clean on c42e50e.
+
+- Before the reviews, a bug hunt found one blocking problem, fixed in 8e5ca34: `drift check` said "no rebuild needed" about a record that was added to the mods file after the snapshot, although it hadn't compared that record.
+- Code review round 1, on 8e5ca34: 10 findings, 3 blocking, fixed in c42e50e. All three were one fault: when an update removed a record or function that the baseline doesn't hold, `drift check` said "no rebuild needed" or nothing.
+- Each fix has a test that fails on the old code.
+- Code review round 2, on c42e50e: clean, 0 blocking of 6 findings.
+- Security review round 1, on c42e50e: clean, 0 findings. It checked that the new UTF-16 finds hold only letters, digits, dots and hyphens and are never opened or contacted, that names from a mods file or a baseline are escaped before they are printed and never become a file path, and that only the command line can choose an output's name.
+- Left unfixed because they don't block:
+  - `scan`: a host name or address in a Windows string table, or right after certain plain text, can be missed or gain a character. In 317 real programs and DLLs, neither case occurred.
+  - `scan`: network DLL names in UTF-16 aren't listed, 500 plain host names crowd out the UTF-16 ones, and a version entry such as `v2.14.1.77` is listed as address-like.
+  - `drift check`: a record listed with a wrong type at the snapshot, corrected later and then removed by an update, still gets a `NOTE` (exit 1). A mistyped record that was added after the snapshot isn't mentioned until the master changes.
+  - Output names: other program endings (`.cmd`, `.ps1`, `.asi`) are accepted, and so is a program's name with `\.` after it (`tool.exe\.`), which Windows reads as the program itself.
+- Review receipts: written for every round, kept outside the repo.
+- After the reviewed commit only docs changed: the README, the CHANGELOG and this section.
+
 ## Release review of 0.8.0 (2026-12-22)
 
 Range v0.7.0..3a330af (public repo): `drift` watches the master scripts a mod replaces. Four rounds of `/code-review high` and one of `/security-review`; the last round of each was clean on 3a330af.
