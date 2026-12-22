@@ -270,25 +270,33 @@ class PE:
         at = self.off(struct.unpack_from("<I", self.data, e + 12)[0])
         return None if at is None else bytes(self.data[at:at + 260]).split(b"\0")[0].decode("latin-1")
 
-    def pdb_name(self):
-        """The file name (no folders) of the PDB the file's debug directory records, or None. A damaged or missing
-        record is None: the name is only a hint. A file with more than MAX_SECTIONS sections isn't looked up."""
+    def _debug_entries(self):
+        """[(type, size, file offset)] from the debug directory, up to a damaged entry. A file with more than
+        MAX_SECTIONS sections isn't looked up."""
         rva, size = self.directory(6)
-        if not rva or len(self.sections) > MAX_SECTIONS:
-            return None
-        start = self.off(rva)
-        if start is None:
-            return None
+        start = self.off(rva) if rva and len(self.sections) <= MAX_SECTIONS else None
+        out = []
         try:
-            for i in range(min(size // 28, 16)):  # IMAGE_DEBUG_DIRECTORY entries
+            for i in range(min(size // 28, 16) if start is not None else 0):  # IMAGE_DEBUG_DIRECTORY entries
                 kind, length, _va, raw = struct.unpack_from("<4I", self.data, start + i * 28 + 12)
-                if kind != 2 or self.data[raw:raw + 4] != b"RSDS":  # CodeView, PDB 7.0
-                    continue
-                path = bytes(self.data[raw + 24:raw + min(length, 1024)]).split(b"\0")[0]  # after GUID and age
-                return re.split(r"[\\/]", path.decode("utf-8", "replace"))[-1] or None
+                out.append((kind, length, raw))
         except struct.error:
             pass
+        return out
+
+    def pdb_name(self):
+        """The file name (no folders) of the PDB the file's debug directory records, or None. A damaged or missing
+        record is None: the name is only a hint."""
+        for kind, length, raw in self._debug_entries():
+            if kind == 2 and self.data[raw:raw + 4] == b"RSDS":  # CodeView, PDB 7.0
+                path = bytes(self.data[raw + 24:raw + min(length, 1024)]).split(b"\0")[0]  # after GUID and age
+                return re.split(r"[\\/]", path.decode("utf-8", "replace"))[-1] or None
         return None
+
+    def link_date(self):
+        """The link time in seconds since 1970, or None when the file holds none: 0, or a build hash (a debug entry
+        of type 16 marks a reproducible build)."""
+        return None if any(kind == 16 for kind, _n, _raw in self._debug_entries()) else self.link_time or None
 
     def file_version(self):
         """(major, minor, build, revision) from the version resource, or None. Looks for the VS_FIXEDFILEINFO

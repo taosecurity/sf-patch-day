@@ -532,13 +532,14 @@ class TestCompare(Temp):
         p = exe["program"]
         self.assertEqual(p["imports"], {"added": ["winhttp.dll!WinHttpConnect", "winhttp.dll!WinHttpOpen"],
                                         "removed": ["kernel32.dll!ReadFile"]})
-        self.assertEqual(p["link_time"], {"old": 0, "new": 86400})
+        self.assertEqual(p["link_time"], {"old": None, "new": 86400})  # a link time of 0 is no date
         self.assertFalse(p["signature"]["changed"])
         self.assertIn("https://new.mytool.org/v2", p["findings"]["web addresses"]["added"])
         self.assertNotIn("https://docs.mytool.org/v1", p["findings"]["web addresses"]["added"])
         self.assertIn("network imports", p["findings"]["network signs"]["added"])
         code, text = run("scan", "--compare", a, b)
-        self.assertIn("link time: 1970-01-01 00:00:00 UTC -> 1970-01-02 00:00:00 UTC", text)
+        self.assertIn("link time: none (the file holds 0 or a build hash, not a date) -> 1970-01-02 00:00:00 UTC",
+                      text)
         self.assertIn("imports added (2): winhttp.dll!WinHttpConnect, winhttp.dll!WinHttpOpen", text)
         self.assertIn("RESULT: COMPARED: 1 added, 1 removed, 2 changed, 1 unchanged", text)
 
@@ -672,6 +673,19 @@ class TestCompare(Temp):
         self.assertIn("signature: signed, Small Shop (not confirmed), not checked -> signed, no name shown: more than "
                       "one certificate in it claims to be the signer's (a sign the signature was tampered with), not "
                       "checked", text)
+
+    def test_link_time_only_when_it_is_one(self):
+        dated = bytearray(mk.pe_file(pdb_path=b"made.pdb"))
+        struct.pack_into("<I", dated, 0x48, 86400)
+        hashed = bytearray(dated)
+        struct.pack_into("<I", hashed, 0x48, 0xE1234567)
+        struct.pack_into("<I", hashed, 0x400 + 12, 16)  # its debug entry now marks a reproducible build
+        a = self.zip("a.zip", {"t.dll": bytes(dated)})
+        b = self.zip("b.zip", {"t.dll": bytes(hashed)})
+        code, text = run("scan", "--compare", a, b)
+        self.assertIn("link time: 1970-01-02 00:00:00 UTC -> none (the file holds 0 or a build hash, not a date)", text)
+        rep = json.loads(run("scan", "--compare", "--json", a, b)[1])
+        self.assertEqual(rep["changed"][0]["program"]["link_time"], {"old": 86400, "new": None})
 
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})

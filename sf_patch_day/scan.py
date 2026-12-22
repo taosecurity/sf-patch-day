@@ -328,7 +328,7 @@ def scan_one(item, full=False):
         if full:
             r["full"] = {"imports": sorted({f"{risk.clean(dll)}!{f}" for dll, funcs, _d in entries
                                             for f in funcs}),
-                         "exports": exports, "link_time": p.link_time}
+                         "exports": exports, "link_time": p.link_date()}
         if r["risk"]["code_patching"]["note"] == risk.NOTE_PATCH:
             r["risk"]["code_patching"]["note"] = NOTE_PATCH
         cookie = pyinst.find(data, overlay)
@@ -604,6 +604,8 @@ def compare(old, new):
 
 
 def _when(stamp):
+    if stamp is None:
+        return "none (the file holds 0 or a build hash, not a date)"
     return datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
