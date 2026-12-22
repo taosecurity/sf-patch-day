@@ -431,7 +431,8 @@ snapshot's line for typos.
 
 The baseline holds only sizes, hashes, FormIDs, stage numbers, condition counts and function names. It never holds
 record contents or script code (for a replaced script it holds only two hashes), so you can keep it in a
-public repository.
+public repository. One thing to check first: when `snapshot` says the function or replaced-script checks were skipped
+because sf-pex-tools couldn't be loaded or is too old, the baseline holds that message too, with the folder's path.
 
 ## The mods file
 
@@ -472,7 +473,12 @@ master's script doesn't reach your players. `check` tells you when that happens.
 copy of each script listed under `replaces`, from that master's archives (`<Master> - <name>.ba2`), never from a
 loose file, and `check` compares the code. A script that was only compiled again, or only moved to another archive
 of the same master, counts as unchanged. So does one where only upper and lower case differ, also in text, because
-the compiler can change that by itself. When one of the master's archives can't be read, or none is found, both
+the compiler can change that by itself. Two limits remain. A letter-case change in the name of a variable, property,
+function or local variable can still show as CHANGED, because the names are sorted before they are compared. And
+sf-pex-tools 0.2.0 lists Auto properties whose names start with `temp` alike, so an update that only swaps two of them
+shows as unchanged.
+
+When one of the master's archives can't be read, or none is found, both
 commands stop with exit 3 and name it. They also stop when sf-pex-tools can't read a listed script: sf-pex-tools
 0.2.0 can't read one that checks for an array type (`is Form[]`). Take that script out of `replaces` and compare it
 by hand. Opening all of Starfield's general archives added about 25 seconds to each run on one PC.

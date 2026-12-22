@@ -1,5 +1,20 @@
 # sf-patch-day: audits
 
+## Release review of 0.8.0 (2026-12-22)
+
+Range v0.7.0..3a330af (public repo): `drift` watches the master scripts a mod replaces. Four rounds of `/code-review high` and one of `/security-review`; the last round of each was clean on 3a330af.
+
+- Before the reviews, a bug hunt found one wrong message, fixed in 864d102: when sf-pex-tools isn't found, the tool said to install 0.1.0, not 0.2.0.
+- Code review round 1, on 864d102: 3 blocking findings, fixed in f4b67e2. A master script that was only compiled again read as CHANGED; an archive that couldn't be read made its scripts look GONE; and replaced scripts missing from the baseline weren't clearly reported as not compared.
+- Code review round 2, on f4b67e2: 3 blocking findings, fixed in 3f9e1b2, which also made the check simpler. A script sf-pex-tools can't read stopped the run with no fix named; `init` left out an archive it couldn't open without saying so; and a script the master didn't ship at the snapshot but ships now was only a NOTE.
+- Code review round 3, on 3f9e1b2: 1 blocking finding, fixed in 3a330af. The compiler can change letter case by itself, and that read as CHANGED.
+- Each fix has a test that fails on the old code.
+- Code review round 4, on 3a330af: clean, 0 blocking.
+- Security review round 1, on 3a330af: clean, nothing of high or medium severity. It checked that script paths in a mods file and names in an archive never become a file path, that archives and scripts are only read in memory, that text from them is escaped before it is printed, and that a mods file can't choose which sf-pex-tools is loaded. One low note: when sf-pex-tools can't be loaded or is too old, the baseline holds the message with its folder's path. 0.7.0 already did that for function checks. The README now says so.
+- Left unfixed because they don't block: a letter-case change in a name can still show as CHANGED; sf-pex-tools 0.2.0 lists Auto properties whose names start with `temp` alike; one script that sf-pex-tools can't read stops the run; a damaged console archive beside a good PC one stops the run; and archives of one master spread over several folders are ordered by folder.
+- Review receipts: written for every round, kept outside the repo.
+- After the reviewed commit only docs changed: the README, the CHANGELOG and this section.
+
 ## Release review of 0.7.0 (2026-12-22)
 
 Range v0.6.0..9f4ec74 (public repo): `scan --compare`, the `dlls` verdicts in SFSE's own order, whose code an import may be, more framework hints, and the Go fix. Eight rounds of `/code-review high` and one of `/security-review`; the last round of each was clean on 9f4ec74.

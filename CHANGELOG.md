@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## 0.8.0 (2026-12-22)
 
 ### What's new
 
-- `drift` watches the master scripts your mod replaces with its own copy. `init` lists them under a new `replaces` part of the mods file, `snapshot` keeps hashes of the master's own copy, and `check` reports when an update changed its code, added it or removed it (exit 2). A script that was only compiled again counts as unchanged. These checks need sf-pex-tools.
+- `drift` watches the master scripts your mod replaces with its own copy. `init` lists them under a new `replaces` part of the mods file, `snapshot` keeps hashes of the master's own copy, and `check` reports when an update changed its code, added it or removed it (exit 2). A script that was only compiled again counts as unchanged, with two limits that the README names under "Scripts your mod replaces". These checks need sf-pex-tools.
 - If your mods file is from an earlier version, run `init` again into a new file, or add `replaces` by hand. `check` prints `SKIP` for these scripts until you take a new baseline. Compare the master's copies with yours by hand first: an update since the old baseline may have changed them.
 
 ### Example
