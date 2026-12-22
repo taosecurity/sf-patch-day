@@ -406,7 +406,7 @@ Each line of a `check` report starts with a level:
   different copy than the one checked. Remove the extra copies.
 - `ACTION`: something your mod uses changed. A copied record changed, a record or quest stage is gone, a FormID
   moved, a script function is gone or takes a different number of arguments, or a master script your mod replaces
-  changed or is gone. Rebuild, and retest. The last line
+  changed, is new or is gone. Rebuild, and retest. The last line
   then reads `RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)`.
 - `SKIP`: a check couldn't run (function and replaced-script checks without sf-pex-tools, or a replaced script the
   baseline doesn't hold).
@@ -472,7 +472,9 @@ master's script doesn't reach your players. `check` tells you when that happens.
 copy of each script listed under `replaces`, from that master's archives (`<Master> - <name>.ba2`), never from a
 loose file, and `check` compares the code. A script that was only compiled again, or only moved to another archive
 of the same master, counts as unchanged. When one of the master's archives can't be read, or none is found, both
-commands stop with exit 3 and name it. Opening all of Starfield's general archives added about 25 seconds to each run on one PC.
+commands stop with exit 3 and name it. They also stop when sf-pex-tools can't read a listed script: sf-pex-tools
+0.2.0 can't read one that checks for an array type (`is Form[]`). Take that script out of `replaces` and compare it
+by hand. Opening all of Starfield's general archives added about 25 seconds to each run on one PC.
 
 This run uses made-up files. The master's update gave a function of the replaced script a new argument:
 
@@ -511,7 +513,8 @@ from their own archives (such as `Starfield - Misc.ba2`) in the Data folder and 
 Which copy of a script counts follows the game's rule: a loose file beats every archive, and a later archive beats
 an earlier one. So when your mod ships its own changed copy of a master's script (in its archive, or loose), that
 copy is your mod's own script, not the master's, and your mod is never listed as its own master. `init` lists each
-such script under that master's `replaces`.
+such script under that master's `replaces`. When a `note:` line says that an archive couldn't be read, its scripts
+aren't in the mods file: fix that archive and run init again.
 
 Where your plugin sits matters for loose scripts:
 

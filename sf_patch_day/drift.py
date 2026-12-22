@@ -184,13 +184,14 @@ def script_functions(tools, ba2_path, scripts):
 
 
 def replaced_copies(tools, master, dirs, wanted):
-    """{script: {archive file name: {"sha256", "code_sha256", "size"}} or None when no archive holds it}: the
-    master's own copies of the scripts a mod replaces. Only the master's archives are read, never a loose file,
-    which may be the mod's. code_sha256 is the hash of sf-pex-tools' listing: the file itself also holds the
-    compile time and a name table in a new order each time, so it differs after every recompile."""
+    """{script: {"archive", "sha256", "code_sha256", "size"} or None when no archive holds it}: the master's own copy
+    of each script a mod replaces, from the last of its archives that holds one, as in scripts.analyze. Only the
+    master's archives are read, never a loose file, which may be the mod's. code_sha256 is the hash of sf-pex-tools'
+    listing: the file itself also holds the compile time and a name table in a new order each time, so it differs
+    after every recompile."""
     from .scripts import own_archives
     ba2, pex = tools.ba2, tools.pex
-    out = {s: {} for s in wanted}
+    out = dict.fromkeys(wanted)
     base, unreadable = os.path.splitext(master)[0], []
     paths = own_archives(base, dirs, unreadable)
     if unreadable:  # its scripts would look removed
@@ -216,15 +217,21 @@ def replaced_copies(tools, master, dirs, wanted):
                                          f"uses")
                     a.check_can_unpack([e])
                     data = a.read(e)
-                    code = "\n".join(pex.listing(data, script, ignore_debug=True))
-                    out[script][os.path.basename(path)] = {
+                    try:
+                        code = "\n".join(pex.listing(data, script, ignore_debug=True))
+                    except pex.PexError as err:
+                        raise DriftError(f"{path}: sf-pex-tools can't read a script your mod replaces: {err}. Fix: take "
+                                         f"{script} out of \"replaces\" in the mods file and compare it by hand, or "
+                                         f"use a newer sf-pex-tools that reads it.")
+                    out[script] = {
+                        "archive": os.path.basename(path),
                         "sha256": hashlib.sha256(data).hexdigest(),
                         "code_sha256": hashlib.sha256(code.encode("utf-8", "surrogateescape")).hexdigest(),
                         "size": len(data)}
                     log.info("drift", f"{path}: {script}: {len(data)} bytes, replaced by the mod")
-        except (ba2.BA2Error, pex.PexError, OSError) as e:
+        except (ba2.BA2Error, OSError) as e:
             raise DriftError(f"{path}: {e}")
-    return {s: copies or None for s, copies in out.items()}
+    return out
 
 
 def find_file(name, dirs, what):
@@ -339,17 +346,12 @@ def check_baseline(base, path):
                              f"(only after checking your mod works with the masters as they are now).")
 
 
-def _same_script(cur, was):
-    """The same files, or the same code compiled again. Both are tried, so a new sf-pex-tools that lists code
-    differently doesn't make an untouched script look changed."""
-    return any({c.get(k) for c in cur.values()} == {c.get(k) for c in was.values()}
-               for k in ("sha256", "code_sha256"))
-
-
 def compare_replaced(name, spec, users, was_all, now_all):
     """compare()'s lines for the master scripts the mod replaces. Contents are compared, not archive names: a script
-    that only moved to another archive of the same master is unchanged. A script the baseline doesn't hold is a
-    SKIP: an update since the snapshot may have changed it, and a new baseline would hide that."""
+    that only moved to another archive of the same master is unchanged. So is one with the same file or the same code
+    compiled again; the file counts too because a later sf-pex-tools may list code differently. A script the
+    baseline doesn't hold is a SKIP: an update since the snapshot may have changed it, and a new baseline would
+    hide that."""
     by_hand = ("An update since the snapshot may have changed the master's copy: compare it with yours by hand "
                "before you run snapshot --force")
     if was_all is None:
@@ -366,12 +368,13 @@ def compare_replaced(name, spec, users, was_all, now_all):
         elif cur is None and was is None:
             lines.append((NOTE, f"  {script}: not in {name}'s archives now or in the baseline (check the path)"))
         elif cur is None:
-            lines.append((ACTION, f"  {script}: GONE from {', '.join(was)}, and {users} replaces it: check that your "
+            lines.append((ACTION, f"  {script}: GONE from {was['archive']}, and {users} replaces it: check that your "
                                   f"copy is still needed"))
         elif was is None:
-            lines.append((NOTE, f"  {script}: in {', '.join(cur)} now, missing in the baseline"))
-        elif not _same_script(cur, was):
-            lines.append((ACTION, f"  {script}: CHANGED in {', '.join(cur)}, and {users} replaces it: compare the new "
+            lines.append((ACTION, f"  {script}: NEW in {cur['archive']} (the baseline has no master's copy), and "
+                                  f"{users} replaces it: compare the new source with your copy and rebuild"))
+        elif cur["sha256"] != was["sha256"] and cur["code_sha256"] != was["code_sha256"]:
+            lines.append((ACTION, f"  {script}: CHANGED in {cur['archive']}, and {users} replaces it: compare the new "
                                   f"source with your copy and rebuild"))
         else:
             same += 1

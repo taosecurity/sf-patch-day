@@ -102,7 +102,8 @@ written before 0.8.0 has no `replaces`, so `check` is silent about replaced scri
 file, or add the list by hand. `check` then prints `SKIP` (exit 1) for scripts the baseline doesn't hold: they
 weren't compared, and an update since that baseline may have changed them. Have the author compare the master's
 copies with their own before `snapshot --force`, and take the new baseline only after any rebuild `check` asks
-for. A `note:` line saying a
+for. A `note:` line saying init couldn't read an archive means that archive's scripts aren't in the mods file: have
+the author fix it and run init again. A `note:` line saying a
 call passes a different number of arguments than the installed master takes, or calls a function no master defines
 now, means the mod was built against another game version. A `--pex-tools` folder that doesn't hold sf-pex-tools
 stops init with exit 3 before anything is written. When init finds nothing it can watch by name (no overridden

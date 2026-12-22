@@ -1643,10 +1643,10 @@ class TestDriftReplacedScripts(Temp):
         self.assertIn("1 replaced script(s)", out)
         with open(self.base, encoding="utf-8") as f:
             got = json.load(f)["masters"]["TestMaster.esm"]["replaces"]
-        self.assertEqual(got, {self.API: {"TestMaster - Main.ba2": {
-            "sha256": hashlib.sha256(self.old_api).hexdigest(), "size": len(self.old_api),
+        self.assertEqual(got, {self.API: {
+            "archive": "TestMaster - Main.ba2", "sha256": hashlib.sha256(self.old_api).hexdigest(), "size": len(self.old_api),
             "code_sha256": hashlib.sha256("\n".join(
-                TOOLS.pex.listing(self.old_api, self.API, ignore_debug=True)).encode()).hexdigest()}}})
+                TOOLS.pex.listing(self.old_api, self.API, ignore_debug=True)).encode()).hexdigest()}})
         code, out = self.drift("check")
         self.assertEqual(code, 0, out)
         self.assertIn("1 script(s) ScriptMod.esm replaces: the master's copy is unchanged", out)
@@ -1672,7 +1672,7 @@ class TestDriftReplacedScripts(Temp):
         self.init_and_snapshot()
         with open(self.base, encoding="utf-8") as f:
             b = json.load(f)
-        b["masters"]["TestMaster.esm"]["replaces"][self.API]["TestMaster - Main.ba2"]["code_sha256"] = "0" * 64
+        b["masters"]["TestMaster.esm"]["replaces"][self.API]["code_sha256"] = "0" * 64
         with open(self.base, "w", encoding="utf-8") as f:
             json.dump(b, f)
         code, out = self.drift("check")
@@ -1692,6 +1692,20 @@ class TestDriftReplacedScripts(Temp):
         code, out = self.drift("check")
         self.assertEqual(code, 3, out)
         self.assertIn("no archive of TestMaster.esm (TestMaster - <name>.ba2) was found in", out)
+
+    def test_init_names_an_archive_it_cant_read(self):
+        # Its scripts can't be listed under "replaces", so check would never watch them.
+        write(os.path.join(self.data, "TestMaster - Main.ba2"), b"")
+        code, out = self.drift("init")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"note: couldn't read .*TestMaster - Main\.ba2: not a BA2 archive")
+
+    def test_a_script_sf_pex_tools_cant_read_names_the_fix(self):
+        self.init_and_snapshot()
+        self.archive(self.old_api[:-4])
+        code, out = self.drift("check")
+        self.assertEqual(code, 3, out)
+        self.assertIn(f"take {self.API} out of \"replaces\" in the mods file", out)
 
     def test_a_locked_archive_stops_the_run(self):
         from unittest import mock
@@ -1714,6 +1728,29 @@ class TestDriftReplacedScripts(Temp):
         self.archive(self.old_api, "TestMaster - Patch.ba2")  # the same copy, now in another archive
         code, out = self.drift("check")
         self.assertEqual(code, 0, out)
+
+    def test_the_last_archives_copy_counts(self):
+        # As in init: a later archive beats an earlier one, so the copy in use is the same after the patch is folded in.
+        self.init_and_snapshot()
+        new = mk.pex("TM:Api", "TM:Base", functions=[("Ping", [], [], [])])
+        self.archive(new, "TestMaster - Patch.ba2")
+        code, out = self.drift("check")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{self.API}: CHANGED in TestMaster - Patch.ba2", out)
+        self.assertEqual(self.drift("snapshot", "--force")[0], 0)
+        os.remove(os.path.join(self.data, "TestMaster - Patch.ba2"))
+        self.archive(new)
+        code, out = self.drift("check")
+        self.assertEqual(code, 0, out)
+
+    def test_a_copy_the_master_didnt_have_is_an_action(self):
+        self.drift("init")
+        self.archive(None)
+        self.assertEqual(self.drift("snapshot")[0], 0)
+        self.archive(self.old_api)
+        code, out = self.drift("check")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"ACTION   {self.API}: NEW in TestMaster - Main.ba2", out)
 
     def test_loose_copies_are_never_read_as_the_masters(self):
         # The mod installed in the Data folder with its copy loose: the master's archive copy is what is hashed.

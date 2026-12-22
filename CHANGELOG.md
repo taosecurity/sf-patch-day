@@ -4,7 +4,7 @@
 
 ### What's new
 
-- `drift` watches the master scripts your mod replaces with its own copy. `init` lists them under a new `replaces` part of the mods file, `snapshot` keeps hashes of the master's own copy, and `check` reports when an update changed its code or removed it (exit 2). A script that was only compiled again counts as unchanged. These checks need sf-pex-tools.
+- `drift` watches the master scripts your mod replaces with its own copy. `init` lists them under a new `replaces` part of the mods file, `snapshot` keeps hashes of the master's own copy, and `check` reports when an update changed its code, added it or removed it (exit 2). A script that was only compiled again counts as unchanged. These checks need sf-pex-tools.
 - If your mods file is from an earlier version, run `init` again into a new file, or add `replaces` by hand. `check` prints `SKIP` for these scripts until you take a new baseline. Compare the master's copies with yours by hand first: an update since the old baseline may have changed them.
 
 ### Example
@@ -19,6 +19,7 @@ Made-up files:
 ### Fixes
 
 - When sf-pex-tools isn't found, the message now names version 0.2.0, as the README does. It said 0.1.0, which still works.
+- `init` now prints a `note:` line for an archive it can't open. Before, only the log named it, and the archive's scripts were missing from the mods file without a word.
 
 ## 0.7.0 (2026-12-22)
 

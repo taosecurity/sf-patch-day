@@ -642,14 +642,14 @@ def analyze(mod_path, dirs, tools):
     try:
         no_archive = []
         for m in masters:  # later masters load later: their scripts win
-            found = own_archives(os.path.splitext(m)[0], dirs)
+            found = own_archives(os.path.splitext(m)[0], dirs, lib.failed)
             for path in found:
                 lib.add_archive(path, (m, os.path.basename(path), None))
             if not found and m.lower() != mod.lower():
                 no_archive.append(m)
         master_archive_keys = set(lib.where)
         master_stored = {k: (v[0][0], v[1]) for k, v in lib.where.items()}  # key -> (master, stored name)
-        for path in own_archives(base, [folder]):
+        for path in own_archives(base, [folder], lib.failed):
             lib.add_archive(path, (mod, os.path.basename(path), None))
         # The mod's archive copy of a master script replaces the master's: it's the mod's own script now.
         own = {k for k, v in lib.where.items() if v[0][0] == mod}
