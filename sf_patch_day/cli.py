@@ -161,6 +161,8 @@ def fail(msg, more=()):
 def _real(path):
     """realpath, or the absolute path when realpath fails (Python 3.9 on Windows raises OSError for a network
     path it can't reach)."""
+    if os.name == "nt":
+        path = os.path.abspath(path)  # drops the dots and spaces at the end of a name, as opening the file does
     try:
         return os.path.normcase(os.path.realpath(path))
     except OSError:
@@ -212,7 +214,8 @@ def refuse_game_folder(out, data):
 
 
 NOT_FOR_OUTPUT = (".esm", ".esp", ".esl", ".ba2", ".zip", ".7z", ".rar", ".strings", ".dlstrings", ".ilstrings",
-                  ".pex", ".psc", ".dll", ".exe")
+                  ".pex", ".psc", ".dll", ".exe", ".asi", ".bat", ".cmd", ".com", ".msi", ".ps1", ".scr", ".sys",
+                  ".vbs")
 INPUT_OPTIONS = ("catalog", "saved", "mods", "baseline", "plugin")
 
 
@@ -239,7 +242,7 @@ def check_output(args):
     for label, path in written:
         if not path:
             continue
-        name = os.path.basename(path.rstrip("/\\"))
+        name = os.path.basename(os.path.abspath(path))  # the file Windows would open: "tool.exe\." is tool.exe
         why = None
         if os.path.isdir(path):
             why = "is a folder, not a file"
@@ -407,17 +410,18 @@ def cmd_drift(args):
             say(log.show(f"note: {note}"))  # master and script names, error text
         say_warnings()
         if mods["masters"] and tools is None:
-            say("Next: add the quest stages your scripts set and the master script functions they call (or run init "
-                "again with sf-pex-tools), then run drift snapshot.")
+            say("Next: add the quest stages your scripts set, the master script functions they call and the master "
+                "scripts your mod replaces (or run init again with sf-pex-tools), then run drift snapshot.")
         elif mods["masters"] and not scripts_read:
-            say("Next: add the quest stages your scripts set and the master script functions they call by hand (the "
-                "\"scripts not read\" note says why init couldn't), then run drift snapshot.")
+            say("Next: add by hand the quest stages your scripts set, the master script functions they call and the "
+                "master scripts your mod replaces (the \"scripts not read\" note says why init couldn't), then run "
+                "drift snapshot.")
         elif mods["masters"]:
             say("Next: check the file, add anything else your mod relies on, then run drift snapshot "
                 "(with sf-pex-tools, for the script checks).")
         else:  # an empty file: snapshot would refuse it, so say what it needs first
-            say(f"Next: {args.out} has nothing to watch yet. Add at least one master with the records, quest stages "
-                f"or script functions your mod relies on (README section 'The mods file', "
+            say(f"Next: {args.out} has nothing to watch yet. Add at least one master with the records, quest stages, "
+                f"script functions or replaced scripts your mod relies on (README section 'The mods file', "
                 f"examples/mods.example.json), then run drift snapshot.")
         return 0
     mods = drift.load_mods(args.mods)
@@ -441,6 +445,8 @@ def cmd_drift(args):
     now = drift.take(mods, dirs, tools, tools_msg)
     if args.drift_cmd == "snapshot":
         write_json(args.out, now, force=args.force)
+        for warning in drift.unknown_keys(mods):
+            say(log.show(f"{drift.WARN:6} {warning}"))
         for name, e in now["masters"].items():
             missing = [k for k, v in e["records"].items() if v is None]
             gone = [s for s, v in (e.get("functions") or {}).items() if v is None]
@@ -463,7 +469,7 @@ def cmd_drift(args):
         say_warnings()
         say(f"wrote {args.out}")
         return 0
-    lines = drift.compare(base, now, mods)
+    lines = [(drift.WARN, w) for w in drift.unknown_keys(mods)] + drift.compare(base, now, mods)
     # Several copies that differ only in case: the check may describe a file the game doesn't load.
     lines += [(drift.WARN, w) for w in plugin_module.warnings()]
     code, res = drift.result(lines)

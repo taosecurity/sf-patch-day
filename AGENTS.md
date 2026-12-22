@@ -30,19 +30,19 @@ Don't use it to edit plugins, turn mods on or off, or download anything. It does
 - Python 3.11 or newer (`python --version`). No other packages.
 - Optional, for drift only (init reading the mod's scripts, and the function and replaced-script checks of snapshot
   and check):
-  sf-pex-tools 0.2.0 from https://github.com/taosecurity/sf-pex-tools/releases.
+  sf-pex-tools 0.4.0 from https://github.com/taosecurity/sf-pex-tools/releases.
 
 ## 3. Install
 
 1. Download `sf-patch-day-<version>.zip` and its `.sha256` from https://github.com/taosecurity/sf-patch-day/releases.
    The direct links have a `v` before the version in the tag:
-   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.8.1/sf-patch-day-0.8.1.zip` (add `.sha256`
+   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.9.0/sf-patch-day-0.9.0.zip` (add `.sha256`
    for the checksum file).
-2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.8.1.zip SHA256` (Windows)
-   or `sha256sum sf-patch-day-0.8.1.zip` (Linux). It must match the `.sha256` file.
-3. Unzip it. The zip holds one folder, `sf-patch-day-0.8.1\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
+2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.9.0.zip SHA256` (Windows)
+   or `sha256sum sf-patch-day-0.9.0.zip` (Linux). It must match the `.sha256` file.
+3. Unzip it. The zip holds one folder, `sf-patch-day-0.9.0\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
    `sf_patch_day\` inside. "The unzipped folder" below means that folder.
-4. Optional: unzip sf-pex-tools 0.2.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
+4. Optional: unzip sf-pex-tools 0.4.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
 
 ## 4. Prove the install works
 
@@ -55,7 +55,7 @@ python -I tests/test_scan.py
 ```
 
 It must end with `OK` (some tests say `skipped` when sf-pex-tools isn't installed; that's fine). Then
-`python -I sf-patch-day.py --version` prints `sf-patch-day 0.8.1`.
+`python -I sf-patch-day.py --version` prints `sf-patch-day 0.9.0`.
 
 ## 5. Common tasks
 
@@ -106,7 +106,10 @@ for. `check` also prints `SKIP` (exit 1) for each function the baseline doesn't 
 mods file after the snapshot, and names it. Have the author compare those with the calls in their scripts before
 `snapshot --force`, in the same way. The same goes for each record the baseline doesn't hold, once the master has
 changed since the snapshot: have the author compare it with what the mod relies on. A `SKIP` line that says a name isn't
-there now and isn't in the baseline means a wrong name or something an update removed: have the author check which. A `note:` line saying init couldn't read an archive means that archive's scripts aren't in the mods file: have
+there now and isn't in the baseline means a wrong name or something an update removed: have the author check which. A `WARN` line naming a key in the mods file means a
+misspelled or unknown key: nothing under it is checked, so have the author correct it (`snapshot` and `check` both
+print it). A `CHANGED` line that names another sf-pex-tools version may only mean the script was compiled again:
+have the author run `check` with the snapshot's version before they rebuild. A `note:` line saying init couldn't read an archive means that archive's scripts aren't in the mods file: have
 the author fix it and run init again. A `note:` line saying a
 call passes a different number of arguments than the installed master takes, or calls a function no master defines
 now, means the mod was built against another game version. A `--pex-tools` folder that doesn't hold sf-pex-tools
@@ -132,7 +135,7 @@ is added.
   `framework_evidence`, `uses_address_library` and `address_library_evidence`, and the report has `frameworks`
   (the three counts); README.md "Which framework a plugin uses" explains them. The framework never changes the
   exit code. Also in the `dlls` JSON: `skipped_dlls` (DLLs below the installed plugins folder, which SFSE doesn't
-  load), per DLL `imports`, `risk` and `whose_code` (`libraries`, `write_imports`, `file_names`, `dll_names`); per SFSE plugin `signature_scan_evidence`
+  load), per DLL `imports`, `risk` and `whose_code` (`libraries`, `write_imports`, `hash_imports`, `file_names`, `dll_names`); per SFSE plugin `signature_scan_evidence`
   (`null` unless its version data says signature scans) and, for "can't tell" only, `framework_hints`; in the report
   `risk_counts` and `risk_dlls_read`. Risk evidence, the scan wording and the hints never change a verdict or exit
   code. An import shows what a DLL can call, not what it does, and "no pattern-scan signs" means no text signs were
@@ -145,16 +148,17 @@ is added.
   an update: that replaces the baseline the check needs.
 - Exit codes: dlls 0 all work, 1 some need Address Library / may fail / need newer SFSE / SFSE missing, 2 SFSE
   refuses some (locked, blocked by name, or damaged version data), or a Game Pass install with an SFSE plugin checked (Game Pass with none checked gives 0), 3 can't read or
-  bad command. drift check 0 no change, 1 changed but unused, a name to check, a check skipped (a record, function or replaced script the baseline doesn't hold, for one) or a WARN about copies of a file,
+  bad command. drift check 0 no change, 1 changed but unused, a name to check, a check skipped (a record, function or replaced script the baseline doesn't hold, for one) or a WARN (copies of a file, or a mods file key that isn't known),
   2 rebuild, 3 can't read or bad command. creations 0 no changes or a first copy saved, 1 changes, 3 can't check
   (catalog missing or broken, saved copy broken, or a refused `--saved`). init, snapshot and fingerprint: 0 done, 3
   problem. scan 0 every file read, 3 a file or path couldn't be read, or no `.exe` or `.dll` was found in
   what was given (its findings never change the exit code). A program read only in part (a damaged import table, a
   PyInstaller file that can't be read, or more bundled data than the limit) counts as read, so exit 0 doesn't mean
-  that all of it was read: see `how_sure`, and `unreadable` and `cut` under `pyinstaller`. The scan JSON has `files` (each with `file`, `size`, `sha256`, `what`, `built_with`, `signature`, `imports`, `risk`, `exports`,
+  that all of it was read: see `how_sure`, and `unreadable`, `unreadable_count` and `cut` under `pyinstaller` (`unreadable` stops at 50 names). The scan JSON has `files` (each with `file`, `size`, `sha256`, `what`, `built_with`, `signature`, `imports`, `risk`, `exports`,
   `text`, `pyinstaller`, `network_signs`, `how_sure`, or `error`), `problems`, `summary` and `exit`. The
   `scan --compare` JSON has `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each with `program`, which is null for a file that isn't an `.exe` or `.dll`, a zip included:
   `link_time` (seconds since 1970, null when the file holds no date), `signature`, `imports`, `findings`,
+  `harmless_addresses` (the numbers `added` and `removed`),
   `how_sure`, `problems`), `unchanged`, `summary`, `problems` and
   `exit` (0 all read, 3 otherwise; differences don't change it, and neither does a program read only in part, whose
   own `problems` say what is missing).
@@ -177,7 +181,7 @@ is added.
   plain-SFSE plugin with no SFSE source paths compiled in, gives "can't tell": report that as it is, never guess.
 - SFSE doesn't support the Game Pass version of Starfield; dlls says so on Game Pass installs. There, give
   `--game-version`: the Game Pass program file can't be read for its version.
-- `--log`, `-o` and `creations --saved` refuse plugin, archive and program names, folders, colon names (on Windows)
+- `--log`, `-o` and `creations --saved` refuse plugin, archive, script and program names, folders, colon names (on Windows)
   and input files. A long-path
   prefix (`\\?\`) can slip past the game-folder write check. On Linux, folders that differ only in case
   are not both named (the first in name order is used).

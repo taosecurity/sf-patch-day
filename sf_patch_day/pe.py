@@ -6,8 +6,8 @@
 - the file version from the version resource (VS_FIXEDFILEINFO), for Starfield.exe and sfse_loader.exe, and
 - the names a DLL imports (the import and delay-load tables), for the risk evidence, and
 - the file name of the PDB the debug directory records, for the framework hints, and
-- for scan: the machine, subsystem, section names, the .NET header and certificate table positions and where the
-  data after the last section starts.
+- for scan: the machine, subsystem, section names, the .NET header and certificate table positions, where the data
+  after the last section starts, and the string tables in the resource section.
 
 It reads headers, the export and import tables, the debug directory and the resource section only. No code is read, run or kept.
 """
@@ -18,6 +18,7 @@ import struct
 MAX_IMPORT_DLLS = 4096  # import descriptors read per directory
 MAX_THUNKS = 20000      # function entries read per file, all imported DLLs together (real plugins: under 1,000)
 MAX_IMPORT_NAME = 256   # bytes in a DLL or function name
+MAX_RESOURCES = 20000   # resource directory entries read for the string tables; the rest is read as plain bytes
 MAX_SECTIONS = 96       # a file with more sections (real plugins have under 10) gets no import reading, and says so
 
 
@@ -313,6 +314,51 @@ class PE:
             return None
         ms, ls = struct.unpack_from("<II", self.data, i + 8)
         return (ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF)
+
+    def string_tables(self):
+        """[(start, end, [strings as UTF-16 bytes])] for each block of the string tables (resource type 6), by file
+        offset. A block is 16 strings, each a 2-byte length and the text, with no end mark. A block that is damaged
+        ends at its last whole string, and one that overlaps an earlier block is left out."""
+        base = self.off(self.directory(2)[0]) if self.directory(2)[0] and len(self.sections) <= MAX_SECTIONS else None
+        if base is None:
+            return []
+        d, level, left = self.data, [base], MAX_RESOURCES
+        for depth in range(3):  # the types, the blocks of type 6, the languages of each block
+            found = []
+            for at in level:
+                try:
+                    n = min(sum(struct.unpack_from("<HH", d, at + 12)), left)
+                    left -= n
+                    for i in range(n):
+                        number, to = struct.unpack_from("<II", d, at + 16 + 8 * i)
+                        if (depth or number == 6) and bool(to >> 31) == (depth < 2):  # the top bit: a directory
+                            found.append(base + (to & 0x7FFFFFFF))
+                except struct.error:
+                    pass
+            level = found
+        blocks = []
+        for at in level:
+            try:
+                rva, size = struct.unpack_from("<II", d, at)
+            except struct.error:
+                continue
+            start = self.off(rva)
+            if start is not None:
+                blocks.append((start, min(start + size, len(d))))
+        out, done = [], 0
+        for start, end in sorted(set(blocks)):
+            if start < done:
+                continue
+            at, strings = start, []
+            while len(strings) < 16 and at + 2 <= end:
+                after = at + 2 + 2 * struct.unpack_from("<H", d, at)[0]
+                if after > end:
+                    break
+                strings.append(bytes(d[at + 2:after]))
+                at = after
+            out.append((start, at, strings))
+            done = at
+        return out
 
 
 # ---- the SFSE plugin version block (sfse PluginAPI.h, struct SFSEPluginVersionData) ----------------------------

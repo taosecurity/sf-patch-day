@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 Richard Bejtlich
 #
-# Runs the tests on Windows and Linux, with and without the optional sf-pex-tools (pinned to its v0.1.0 tag). On a
+# Runs the tests on Windows and Linux, with and without the optional sf-pex-tools (its v0.4.0 tag, and
+# v0.1.0, the oldest the tool accepts). On a
 # version tag (v0.1.0), builds the release zip with its SHA-256 checksum and publishes a GitHub release.
 name: tests
 
@@ -22,24 +23,24 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.13"]
-        pex: ["with", "without"]
+        pex: ["0.4.0", "0.1.0", "without"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - name: Get sf-pex-tools 0.1.0
-        if: matrix.pex == 'with'
+      - name: Get sf-pex-tools ${{ matrix.pex }}
+        if: matrix.pex != 'without'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: taosecurity/sf-pex-tools
-          ref: v0.1.0
+          ref: v${{ matrix.pex }}
           path: sf-pex-tools-dep
       - name: Unit tests
         shell: bash
         run: |
-          if [ "${{ matrix.pex }}" = "with" ]; then export SF_PEX_TOOLS="$GITHUB_WORKSPACE/sf-pex-tools-dep"; fi
+          if [ "${{ matrix.pex }}" != "without" ]; then export SF_PEX_TOOLS="$GITHUB_WORKSPACE/sf-pex-tools-dep"; fi
           python -I tests/test_sf_patch_day.py -v
           python -I tests/test_shared_cases.py -v
           python -I tests/test_scan.py -v

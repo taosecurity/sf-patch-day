@@ -7,8 +7,11 @@ relies on by Editor ID, the quest stages its scripts set, the master's script fu
 master's scripts it replaces with its own copy.
 `snapshot` writes a baseline of those facts; `check` compares the installed masters with the baseline.
 
-The baseline holds only file sizes, hashes, FormIDs, stage numbers, condition counts and function names with
-their argument counts, and the hashes of replaced scripts. It never holds record contents or script code.
+The baseline holds: the tool's and sf-pex-tools' versions and the date; per master its file name, size,
+modification time, hash, highest own FormID and probe FormID; per record its Editor ID, type, FormID, hash, and
+stage numbers or condition count and hash; per function its script path, name and argument count; per replaced
+script its path, archive name and two hashes; and why a script check was skipped (that message can name the
+sf-pex-tools folder). It never holds record contents or script code.
 """
 import datetime
 import hashlib
@@ -51,6 +54,25 @@ def load_mods(path):
             if "type" in r:
                 r["type"] = r["type"].upper()  # record types are upper case in the file (QUST, not qust)
     return mods
+
+
+# The keys in examples/mods.schema.json (a test keeps the two the same).
+MASTER_KEYS = ("used_by", "ba2", "records", "functions", "replaces")
+RECORD_KEYS = ("edid", "type", "copied", "stages", "why", "used_by")
+
+
+def unknown_keys(mods):
+    """A line for each key of a master or record entry that sf-patch-day doesn't know: likely a misspelled one, whose
+    names nothing would watch. For a mods file that validate_mods accepts."""
+    def line(where, key, known):
+        return (f"mods file: {where} has the key \"{key}\", which sf-patch-day doesn't know, so nothing under it is "
+                f"checked. Known keys: {', '.join(known)}")
+    out = []
+    for name, spec in mods["masters"].items():
+        out += [line(f'"{name}"', k, MASTER_KEYS) for k in spec if k not in MASTER_KEYS]
+        for i, r in enumerate(spec.get("records", [])):
+            out += [line(f'"{name}".records[{i}] ({r["edid"]})', k, RECORD_KEYS) for k in r if k not in RECORD_KEYS]
+    return out
 
 
 def validate_mods(mods):
@@ -245,6 +267,8 @@ def take(mods, dirs, tools=None, tools_msg=""):
     """The baseline dict for the masters in the mods file, read from the first of `dirs` that holds each."""
     clear_cache()  # a fresh look at the folders, also for callers that don't go through the command line
     snap = {"tool": f"sf-patch-day {VERSION}", "taken": datetime.date.today().isoformat(), "masters": {}}
+    if tools is not None:
+        snap["pex_tools"] = tools.pex.VERSION  # versions can list the same code differently: see other_listing
     for name, spec in mods["masters"].items():
         path = find_file(name, dirs, "Master")
         recs = spec.get("records", [])
@@ -346,12 +370,27 @@ def check_baseline(base, path):
                              f"(only after checking your mod works with the masters as they are now).")
 
 
-def compare_replaced(name, spec, users, was_all, now_all):
+def other_listing(base, now):
+    """What a CHANGED line for a replaced script adds when the baseline was taken with another sf-pex-tools version,
+    or doesn't say which: that version may list the same code differently."""
+    was, cur = base.get("pex_tools"), now.get("pex_tools")
+    if was == cur:
+        return ""
+    if was is None:
+        return (f". Or it was only compiled again: the baseline doesn't say which sf-pex-tools version took it (this "
+                f"check used {cur}), and another version can list the same code differently. To tell, run this check "
+                f"again with the version you used for the snapshot (--pex-tools <its folder>)")
+    return (f". Or it was only compiled again: the snapshot was taken with sf-pex-tools {was} and this check used {cur}, "
+            f"which can list the same code differently. To tell, run this check again with sf-pex-tools {was} "
+            f"(--pex-tools <its folder>)")
+
+
+def compare_replaced(name, spec, users, was_all, now_all, other=""):
     """compare()'s lines for the master scripts the mod replaces. Contents are compared, not archive names: a script
     that only moved to another archive of the same master is unchanged. So is one with the same file or the same code
     compiled again; the file counts too because a later sf-pex-tools may list code differently. A script the
     baseline doesn't hold is a SKIP: an update since the snapshot may have changed it, and a new baseline would
-    hide that."""
+    hide that. other: what other_listing says, for a CHANGED line."""
     by_hand = ("An update since the snapshot may have changed the master's copy: compare it with yours by hand "
                "before you run snapshot --force")
     if was_all is None:
@@ -375,7 +414,7 @@ def compare_replaced(name, spec, users, was_all, now_all):
                                   f"{users} replaces it: compare the new source with your copy and rebuild"))
         elif cur["sha256"] != was["sha256"] and cur["code_sha256"] != was["code_sha256"]:
             lines.append((ACTION, f"  {script}: CHANGED in {cur['archive']}, and {users} replaces it: compare the new "
-                                  f"source with your copy and rebuild"))
+                                  f"source with your copy and rebuild{other}"))
         else:
             same += 1
     if same:
@@ -517,7 +556,7 @@ def compare(base, now, mods):
                 lines.append((NOTE, f"  {edid}: record changed ({who}: review){extra}"))
         lines += new_records(name, new, n["records"])
         if n.get("replaces") is not None:  # like functions: compared even when the plugin is the same
-            lines += compare_replaced(name, spec, users, b.get("replaces"), n["replaces"])
+            lines += compare_replaced(name, spec, users, b.get("replaces"), n["replaces"], other_listing(base, now))
         lines += compare_functions(spec, b, n.get("functions"))
     return lines
 
@@ -527,14 +566,14 @@ def result(lines):
     levels = {lv for lv, _ in lines}
     if ACTION in levels:
         return 2, "RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)"
-    also = "; also see the WARN line about copies of a file" if WARN in levels else ""
+    also = "; also see the WARN lines above" if WARN in levels else ""
     if SKIP in levels:
         return 1, f"RESULT: no rebuild found, but some checks were skipped (see SKIP above{also}; exit 1)"
     if NOTE in levels:
         return 1, ("RESULT: no rebuild needed, but see the NOTE lines above (a master changed in a way your mod "
                    f"doesn't use, or a name to check{also}; exit 1)")
     if WARN in levels:
-        return 1, "RESULT: no change found, but see the WARN line above about copies of a file (exit 1)"
+        return 1, "RESULT: no change found, but see the WARN lines above (exit 1)"
     return 0, "RESULT: no change (exit 0)"
 
 
@@ -584,7 +623,8 @@ def init(mod_path, dirs, tools=None, tools_msg=""):
             notes.append("the plugin overrides no master records with Editor IDs; add records your scripts use by "
                          "hand")
         about = (f"Made by sf-patch-day {VERSION} drift init from {mod}, without sf-pex-tools. Add quest stages your "
-                 f"scripts set and master script functions they call by name; see the README.")
+                 f"scripts set, master script functions they call by name and master scripts your mod replaces; see "
+                 f"the README.")
     else:
         _add_script_part(mod_path, dirs, tools, masters, notes, summary)
         masters = _in_load_order(masters, header_masters)
@@ -593,13 +633,15 @@ def init(mod_path, dirs, tools=None, tools_msg=""):
                          "hand")
         elif not masters:
             notes.append("found nothing to watch: the plugin overrides no master records with Editor IDs, and its "
-                         "scripts call no master script functions and set no master quest stages")
+                         "scripts call no master script functions, set no master quest stages and replace no master "
+                         "scripts")
         about = (f"Made by sf-patch-day {VERSION} drift init from {mod}: the master records it overrides, the master "
                  f"script functions its scripts call, the master quest stages they set and the master scripts it "
                  f"replaces. Add anything else it relies on by hand; see the README.")
         if summary["scripts"] is None:  # the script part failed (its note says why)
             about = (f"Made by sf-patch-day {VERSION} drift init from {mod}; its scripts couldn't be read. Add quest "
-                     f"stages your scripts set and master script functions they call by name; see the README.")
+                     f"stages your scripts set, master script functions they call by name and master scripts your "
+                     f"mod replaces; see the README.")
     return {"mod": mod, "about": about, "masters": masters}, notes, summary
 
 

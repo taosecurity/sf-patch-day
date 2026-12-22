@@ -198,8 +198,8 @@ class TestPyInstaller(unittest.TestCase):
         pyinst.MAX_ENTRY_OUT = 1024 * 1024
         try:
             b = pyinst.Budget()
-            out = b.inflate(bomb)
-            self.assertEqual(len(out), 1024 * 1024)
+            out, short = b.inflate(bomb)
+            self.assertEqual((len(out), short), (1024 * 1024, False))
             self.assertTrue(b.cut)
         finally:
             pyinst.MAX_ENTRY_OUT = old
@@ -247,6 +247,27 @@ class TestScanReport(Temp):
         f = self.scan_json(path)[1]["files"][0]
         self.assertEqual(f["text"]["named_not_imported"], ["wininet.dll", "InternetOpenUrlW"])
         self.assertIn("it loads DLLs at run time", " ".join(f["how_sure"]))
+
+    def test_network_names_are_searched_in_long_words_only(self):
+        # 0.9.0: searching the whole file for these names took most of the time on a big program. They are searched
+        # for only inside words long enough to hold one, so no name may be shorter or hold another character.
+        for name in scan.NET_TEXT_NAMES:
+            self.assertEqual(scan.NET_WORD.fullmatch(name.encode()).group(), name.encode())
+        names = [n.encode() for n in scan.NET_TEXT_NAMES]
+        data = (b"\0".join(names) + b"\0short\0a.b\0" + b"\xff".join(n.upper() for n in names) + b"\0x" +
+                b".".join(names) + b"\0_" + b" ".join(b"my" + n for n in names) + b"(ws2_32.dll)winhttp.dll.bak")
+        for ranges in ([(0, len(data))], [(0, 100), (105, len(data))], [(3, 40), (47, 900)]):
+            self.assertEqual([(m.start(), m.group(1)) for m in scan._net_names(data, ranges)],
+                             [(m.start(), m.group(1)) for m in scan._matches(scan.NET_TEXT, data, ranges)])
+        searched = []
+
+        class Counting:
+            def finditer(self, data, start=0, end=None):
+                searched.append((len(data) if end is None else end) - start)
+                return iter(())
+        with mock.patch.object(scan, "NET_TEXT", Counting()):
+            scan.text_signs(b"\0ab \x01cd" * 10000 + b"\0winhttp.dll\0", [], False)
+        self.assertEqual(searched, [len("winhttp.dll")])
 
     def test_certificate_addresses_left_out(self):
         blob = mk.signature_blob()
@@ -561,6 +582,49 @@ class TestWideHostsAndAddresses(Temp):
         self.assertEqual(self.text(res)["ips"], [])
         self.assertEqual(self.text(res + wide("2.14.1.77") + b"\0\0")["ips"], ["2.14.1.77"])
 
+    def tabled(self, *blocks, after=b""):
+        data = mk.pe_file(extra=mk.string_table(*blocks) + after)
+        return mk.set_dir(data, 2, 0x1000, 0x1000)
+
+    def test_string_table(self):
+        # 0.9.0: in a Windows string table a length comes right before each string, and read as text it is one more
+        # character: 46 is ".", 48 is "0", 97 is "a". It hid the string after it or was added to the one before it.
+        for n in (1, 33, 45, 46, 48, 57, 65, 97, 122, 200):
+            for text, kind in (("api.mytool.org", "hosts"), ("45.67.89.10", "ips"),
+                               ("https://api.mytool.org/v1", "urls")):
+                other = "y" * n
+                long = text + " " * max(0, n - len(text))  # its own length, right before it, is n
+                for strings in ([other, text], [text, other], [long]):
+                    with self.subTest(n=n, text=text, strings=len(strings)):
+                        data = self.tabled(strings)
+                        t = scan.text_signs(data, [], False, tables=pe.PE(data).string_tables())
+                        self.assertEqual({k: t[k] for k in ("hosts", "ips", "urls")},
+                                         {"hosts": [], "ips": [], "urls": [], kind: [text]})
+        t = self.scan_json(self.put("t.exe", self.tabled(["y" * 46, "api.mytool.org"], ["45.67.89.10", "y" * 48])))
+        t = t[1]["files"][0]["text"]
+        self.assertEqual((t["hosts"], t["ips"]), (["api.mytool.org"], ["45.67.89.10"]))
+
+    def test_string_table_blocks(self):
+        # A damaged block ends at its last whole string, and what follows it is searched as before.
+        cut = struct.pack("<H", 2) + wide("ok") + struct.pack("<H", 60000) + b"\0\0" + wide("api.mytool.org") + b"\0\0"
+        data = self.tabled(["one", "two"], cut)
+        (_s, end, first), (start, stop, second) = pe.PE(data).string_tables()
+        self.assertEqual((first[:3], len(first), second), ([wide("one"), wide("two"), b""], 16, [wide("ok")]))
+        self.assertEqual((start, stop), (end, start + 6))
+        self.assertEqual(scan.text_signs(data, [], False, tables=pe.PE(data).string_tables())["hosts"],
+                         ["api.mytool.org"])
+        # Blocks that share bytes are read once, so a small file can't ask for a lot of work.
+        same = bytearray(self.tabled(*[["a"]] * 3))
+        for i in range(3):
+            struct.pack_into("<I", same, 0x400 + 24 + 16 + 24 + 24 * 3 + 16 * i, 0x1000 + 200)
+        self.assertEqual(len(pe.PE(bytes(same)).string_tables()), 1)
+        # A directory that points back to itself, one cut off by the end of the file, and none at all.
+        loop = bytearray(self.tabled(["a"]))
+        struct.pack_into("<I", loop, 0x400 + 20, 0x80000000)
+        self.assertEqual(pe.PE(bytes(loop)).string_tables(), [])
+        for data in (self.tabled(["a"])[:0x400 + 30], mk.pe_file(), mk.pe_file(file_version=(1, 2, 3, 4))):
+            self.assertEqual(pe.PE(data).string_tables(), [])
+
     def test_compare_reports_a_changed_server(self):
         for side, host, ip in (("old", "api.mytool.org", "45.67.89.10"), ("new", "collect.other.org", "45.67.89.11")):
             self.put(os.path.join(side, "tool.dll"),
@@ -631,6 +695,29 @@ class TestCompare(Temp):
         self.assertIn(f"imports added (3): msvcp140.dll!{cpp}, msvcp140.dll!Odd\\x1bName, ws2_32.dll!#111", text)
         self.assertIn(f"exports added (1): {cpp}", text)
         self.assertIn(f"exports: 1: {cpp}", run("scan", b)[1])
+
+    def test_harmless_addresses_are_counted(self):
+        # 0.9.0: an added or removed certificate, schema or license address wasn't mentioned at all.
+        def release(name, *urls):
+            return self.zip(name, {"t.exe": mk.pe_file(imports=PLAIN_IMPORTS, extra=b"\0" + b"\0".join(urls) + b"\0")})
+        a = release("a.zip", b"http://ocsp.digicert.com/a", b"http://www.w3.org/x")
+        b = release("b.zip", b"http://www.w3.org/x", b"http://www.w3.org/y", b"http://ns.adobe.com/z", b"http://ns.adobe.com/z")
+        code, text = run("scan", "--compare", a, b)
+        self.assertEqual(code, 0)
+        self.assertIn("  findings: the same, apart from usually harmless addresses\n  usually harmless addresses "
+                      "(certificates, schemas, licenses): 2 added, 1 removed\n", text)
+        self.assertNotIn("digicert", text)
+        p = json.loads(run("scan", "--compare", "--json", a, b)[1])["changed"][0]["program"]
+        self.assertEqual((p["harmless_addresses"], p["findings"]), ({"added": 2, "removed": 1}, {}))
+        # None added or removed: no line about them. With another finding, both are said.
+        c = release("c.zip", b"http://www.w3.org/x", b"http://ocsp.digicert.com/a")
+        text = run("scan", "--compare", a, c)[1]
+        self.assertIn("  findings: the same\n", text)
+        self.assertNotIn("usually harmless", text)
+        text = run("scan", "--compare", a, release("d.zip", b"https://api.mytool.org/v1"))[1]
+        self.assertIn("web addresses added (1): https://api.mytool.org/v1", text)
+        self.assertIn("licenses): 0 added, 2 removed", text)
+        self.assertNotIn("findings: the same", text)
 
     def test_same_release_and_signature_change(self):
         exe = mk.pe_file(imports=PLAIN_IMPORTS)
@@ -736,9 +823,56 @@ class TestCompare(Temp):
         b = self.zip("b.zip", {"t.exe": pyi_program(b"two", extra_entries=damaged)})
         with mock.patch.object(pyinst, "MAX_ENTRY_OUT", 2):
             code, text = run("scan", "--compare", a, b)
-        self.assertIn("NOTE: new: bundled files that couldn't be read: BAD.pyz", text)
+        self.assertIn("NOTE: new: bundled files that couldn't be read (1): BAD.pyz (not a PYZ archive)", text)
         self.assertNotIn("NOTE: old: bundled files", text)
         self.assertIn("NOTE: old: stopped at the decompression limit: not everything bundled was read", text)
+
+    def test_modules_past_the_end_or_cut_short_are_said(self):
+        # (0.9.0) They were skipped without a word, or counted as read.
+        half = zlib.compress(b"z" + bytes([len(URL)]) + URL + bytes(range(256)) * 20)[:-20]
+        toc = mk.marshal_toc([("mytool.half", 0, 17, len(half)), ("mytool.far", 0, 900000, 50)])
+        pyz = b"PYZ\0" + bytes(4) + struct.pack("!i", 17 + len(half)) + bytes(5) + half + toc
+        script = zlib.compress(bytes(range(256)) * 20)[:-20]
+        exe = mk.pe_file() + mk.carchive([("s", "app", script, False), ("z", "PYZ.pyz", pyz, False)])
+        # the script's entry says "compressed", with only the first part of its data
+        exe = exe.replace(struct.pack("!IIBc", len(script), len(script), 0, b"s"),
+                          struct.pack("!IIBc", len(script), 5120, 1, b"s"))
+        want = ("bundled files that couldn't be read (3): app (its data is cut short), mytool.half (its data is cut "
+                "short), mytool.far (its place is past the end of the archive)")
+        code, text = run("scan", self.put("t.exe", exe))
+        self.assertEqual(code, 0)
+        self.assertIn("    " + want, text)
+        self.assertIn(URL.decode(), run("scan", "--show-strings", self.put("t.exe", exe))[1])  # what is there is read
+        a, b = self.zip("a.zip", {"t.exe": pyi_program(b"one")}), self.zip("b.zip", {"t.exe": exe})
+        self.assertIn("NOTE: new: " + want, run("scan", "--compare", a, b)[1])
+
+    def test_an_empty_module_is_not_cut_short(self):
+        toc = mk.marshal_toc([("mytool.empty", 0, 17, 0)])
+        exe = mk.pe_file() + mk.carchive([("s", "app", b"x", True), ("z", "PYZ.pyz", mk.pyz([], toc), False)])
+        b = self.scan_json(self.put("t.exe", exe))[1]["files"][0]["pyinstaller"]
+        self.assertEqual((b["unreadable"], b["unreadable_count"], b["cut"]), ([], 0, False))
+
+    def test_every_unreadable_module_is_counted(self):
+        # (0.9.0) The list stops at 50 names, and nothing said that there were more.
+        toc = mk.marshal_toc([(f"mytool.m{i}", 0, 900000, 5) for i in range(73)])
+        exe = mk.pe_file() + mk.carchive([("s", "app", b"x", True), ("z", "PYZ.pyz", mk.pyz([], toc), False)])
+        path = self.put("t.exe", exe)
+        self.assertIn("(73): mytool.m0 ", run("scan", path)[1])
+        self.assertIn("archive), +63 more", run("scan", path)[1])
+        self.assertIn("archive), +23 more", run("scan", "--show-strings", path)[1])
+        b = self.scan_json(path)[1]["files"][0]["pyinstaller"]
+        self.assertEqual((b["unreadable_count"], len(b["unreadable"])), (73, 50))
+        a, b = self.zip("a.zip", {"t.exe": pyi_program(b"one")}), self.zip("b.zip", {"t.exe": exe})
+        self.assertIn("archive), +58 more", run("scan", "--compare", a, b)[1])
+
+    def test_a_bundle_that_cannot_be_read_is_a_problem(self):
+        # (0.9.0) The README's "Exit codes" says so; --compare had it only among the findings.
+        bad = mk.pe_file() + mk.carchive([("s", "app", b"x", True)], toc_override=b"\xff" * 40)
+        a, b = self.zip("a.zip", {"t.exe": pyi_program(b"one")}), self.zip("b.zip", {"t.exe": bad})
+        want = "new: PyInstaller, but its contents can't be read (a table of contents entry is damaged)"
+        rep = json.loads(run("scan", "--compare", "--json", a, b)[1])
+        self.assertIn(want, rep["changed"][0]["program"]["problems"])
+        self.assertIn("NOTE: " + want, run("scan", "--compare", a, b)[1])
 
     def test_look_alike_certificate_is_said(self):
         shop = ("Small Shop", "Small Shop", "Real CA", b"\x05")

@@ -21,7 +21,7 @@ give them away, changed, and the output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls
-sf-patch-day 0.8.1 dlls
+sf-patch-day 0.9.0 dlls
 Game version: 1.16.244 (read from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Starfield.exe)
 SFSE: 0.2.21 for this game version found (sfse_1_16_244.dll)
 Address Library: versionlib-1-16-244-0.bin found (C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\SFSE\Plugins)
@@ -40,7 +40,7 @@ WORKS                  NewModB.dll
     'NewModB' by AuthorB, plugin version 1.4.22; Address Library; 1.14.70+ structure layout
     framework: CommonLibSF (12 CommonLibSF source paths, commonlib-shared, 7 RE type names); Address Library: yes (version data, versionlib file name, Address Library text)
     risk evidence (not a verdict): network (ws2_32.dll: ntohl, WSAGetLastError, htons); process launch (CreateProcessA, CreateProcessW); runtime DLL loading (LoadLibraryA, LoadLibraryW, GetProcAddress); code patching (VirtualProtect, FlushInstructionCache; other processes: VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread)
-    whose code (a hint, not proof): ntohl, WSAGetLastError, htons, CreateProcessA, CreateProcessW, LoadLibraryA, LoadLibraryW, GetProcAddress, VirtualProtect, FlushInstructionCache, VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread, CreateFileA, CreateFileW, std::_Fiopen may come from CommonLibSF; WriteFile, _fsopen, remove, rename, _mkdir may come from spdlog (found in this DLL; the plugin's own code can use the same imports)
+    whose code (a hint, not proof): ntohl, WSAGetLastError, htons, CreateProcessA, CreateProcessW, LoadLibraryA, LoadLibraryW, GetProcAddress, VirtualProtect, FlushInstructionCache, VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread, CreateFileA, CreateFileW, std::_Fiopen, BCryptOpenAlgorithmProvider, BCryptCloseAlgorithmProvider, BCryptGetProperty, BCryptCreateHash, BCryptHashData, BCryptFinishHash, BCryptDestroyHash may come from CommonLibSF, where the BCrypt ones work out a SHA-512 hash and don't use the network; WriteFile, _fsopen, remove, rename, _mkdir may come from spdlog (found in this DLL; the plugin's own code can use the same imports)
     file names in its text: Macros.json, ControlMap_Custom.txt, loadorder.txt, plugins.txt, Profile.json, {}-{}.bin, {}.log (it can write files: CreateFileA, CreateFileW, WriteFile, MoveFileExW, +7 more)
     DLL names in its text: OtherModA.dll, OtherModB.dll, xinput1_3.dll, XINPUT1_4.dll, xinput9_1_0.dll (it can load DLLs: LoadLibraryA, LoadLibraryW, GetProcAddress)
     why: lists 1.16.244
@@ -103,19 +103,19 @@ needs Python 3.11 or newer.
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the
    installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type
    `python --version`. It should print a version number.
-2. Download `sf-patch-day-0.8.1.zip` and its `.sha256` file from the
+2. Download `sf-patch-day-0.9.0.zip` and its `.sha256` file from the
    [releases page](https://github.com/taosecurity/sf-patch-day/releases) and unzip the zip anywhere. If you want
-   to check the download, run `certutil -hashfile sf-patch-day-0.8.1.zip SHA256` (on Linux,
-   `sha256sum sf-patch-day-0.8.1.zip`) and compare the result with the `.sha256` file.
-3. The zip holds one folder, `sf-patch-day-0.8.1`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
+   to check the download, run `certutil -hashfile sf-patch-day-0.9.0.zip SHA256` (on Linux,
+   `sha256sum sf-patch-day-0.9.0.zip`) and compare the result with the `.sha256` file.
+3. The zip holds one folder, `sf-patch-day-0.9.0`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
    Command Prompt window opens in that folder, ready for the commands in this README.
-4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.8.1`.
+4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.9.0`.
 
 `.\sf-patch-day.cmd` works in both Command Prompt and PowerShell. It only starts `python -I sf-patch-day.py` with the
 options you give it, so on Linux type `python3 -I sf-patch-day.py` instead. To check the install
 fully, run the tests: `python -I tests/test_sf_patch_day.py`, `python -I tests/test_scan.py` and `python -I tests/test_shared_cases.py` (the shared house cases: damaged files, output paths, odd text). Each ends with `OK`.
 
-**Optional, for `drift` script reading and the function and replaced-script checks only:** download [sf-pex-tools 0.2.0](https://github.com/taosecurity/sf-pex-tools/releases)
+**Optional, for `drift` script reading and the function and replaced-script checks only:** download [sf-pex-tools 0.4.0](https://github.com/taosecurity/sf-pex-tools/releases)
 the same way and unzip it into a folder named `sf-pex-tools` next to the `sf-patch-day` folder. You can also point
 to it with `--pex-tools <folder>` or the `SF_PEX_TOOLS` environment variable.
 
@@ -182,7 +182,7 @@ author names changed, output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls --game-version 1.16.250
-sf-patch-day 0.8.1 dlls
+sf-patch-day 0.9.0 dlls
 Game version: 1.16.250 (given with --game-version)
 SFSE: NOT FOUND for this game version (sfse_1_16_250.dll is missing). Every SFSE plugin waits for an SFSE update from its authors.
 Address Library: versionlib-1-16-250-0.bin NOT FOUND in the folders checked (plugins that use it wait for its update)
@@ -198,7 +198,7 @@ NEEDS ADDRESS LIBRARY  NewModB.dll
     'NewModB' by AuthorB, plugin version 1.4.22; Address Library; 1.14.70+ structure layout
     framework: CommonLibSF (12 CommonLibSF source paths, commonlib-shared, 7 RE type names); Address Library: yes (version data, versionlib file name, Address Library text)
     risk evidence (not a verdict): network (ws2_32.dll: ntohl, WSAGetLastError, htons); process launch (CreateProcessA, CreateProcessW); runtime DLL loading (LoadLibraryA, LoadLibraryW, GetProcAddress); code patching (VirtualProtect, FlushInstructionCache; other processes: VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread)
-    whose code (a hint, not proof): ntohl, WSAGetLastError, htons, CreateProcessA, CreateProcessW, LoadLibraryA, LoadLibraryW, GetProcAddress, VirtualProtect, FlushInstructionCache, VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread, CreateFileA, CreateFileW, std::_Fiopen may come from CommonLibSF; WriteFile, _fsopen, remove, rename, _mkdir may come from spdlog (found in this DLL; the plugin's own code can use the same imports)
+    whose code (a hint, not proof): ntohl, WSAGetLastError, htons, CreateProcessA, CreateProcessW, LoadLibraryA, LoadLibraryW, GetProcAddress, VirtualProtect, FlushInstructionCache, VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread, CreateFileA, CreateFileW, std::_Fiopen, BCryptOpenAlgorithmProvider, BCryptCloseAlgorithmProvider, BCryptGetProperty, BCryptCreateHash, BCryptHashData, BCryptFinishHash, BCryptDestroyHash may come from CommonLibSF, where the BCrypt ones work out a SHA-512 hash and don't use the network; WriteFile, _fsopen, remove, rename, _mkdir may come from spdlog (found in this DLL; the plugin's own code can use the same imports)
     file names in its text: Macros.json, ControlMap_Custom.txt, loadorder.txt, plugins.txt, Profile.json, {}-{}.bin, {}.log (it can write files: CreateFileA, CreateFileW, WriteFile, MoveFileExW, +7 more)
     DLL names in its text: OtherModA.dll, OtherModB.dll, xinput1_3.dll, XINPUT1_4.dll, xinput9_1_0.dll (it can load DLLs: LoadLibraryA, LoadLibraryW, GetProcAddress)
     why: uses Address Library; versionlib-1-16-250-0.bin was not found
@@ -316,9 +316,11 @@ pattern text inside a longer string, leaves none. The verdict is still SFSE's ru
 
 **Whose code.** A DLL often has libraries built into it, and their imports aren't the plugin's own choice. When the
 DLL holds text from Dear ImGui, CommonLibSF or spdlog, a `whose code` line names the risk imports and file-writing
-imports that library is known to use. It is a hint, not proof: the plugin's own code can use the same imports. Two
+imports that library is known to use. It is a hint, not proof: the plugin's own code can use the same imports. The
+line also covers seven `bcrypt.dll` functions that CommonLibSF's hash code calls. They work out a SHA-512 hash and
+don't use the network. They are put down to CommonLibSF only when the DLL imports all seven. Two
 more lines list the file and DLL names found as text in the DLL, without their folders, beside what it can write or
-load. A message can end in a file name too, so text with spaces counts as a name only when no word after a space starts
+load (`GetProcAddress` alone doesn't load a DLL, so it doesn't bring up the DLL line). A message can end in a file name too, so text with spaces counts as a name only when no word after a space starts
 with a lowercase letter (`User Data.json`, but not `Failed to load config.ini`). Each of the three lines shows only when it has something to say, as in the [Example](#example). `scan` doesn't
 show them.
 
@@ -338,7 +340,8 @@ other plugins use `spdlog` and `fmt` too. The `Frameworks:` counts stay as they 
 With `--json`, each readable DLL also gets `imports` (`dlls`, `count`, `delayed`, `problem`) and `risk` (`network`,
 `process_launch`, `dll_loading` and `code_patching`, each with its `imports` and `note`; `network` also has `dlls` and
 `unlisted`, the count of other functions per networking DLL, and `code_patching` has `other_process` and `text`) and
-`whose_code` (`libraries`, each with its `name` and `imports`; `write_imports`; `file_names`; `dll_names`); each SFSE plugin gets
+`whose_code` (`libraries`, each with its `name` and `imports`; `write_imports`; `hash_imports`, whichever of the seven
+`bcrypt.dll` functions above the DLL imports, with or without CommonLibSF; `file_names`; `dll_names`); each SFSE plugin gets
 `signature_scan_evidence` (`null` unless its version data claims signature scans, `[]` when it does but nothing was
 found); a "can't tell" plugin also gets `framework_hints` (`libraries`, `sfse_api_types`, `address_library_text`,
 `version_check_text`, `pdb_name`, `rtti_families` and `rtti_other`). The report gets `risk_counts` (the four counts) and
@@ -363,7 +366,8 @@ any of them changed.
    rebuild. With sf-pex-tools installed, it also reads your mod's compiled scripts and adds the master script
    functions they call, the master quest stages they set and the master scripts your mod replaces (see
    [What init finds in your scripts](#what-init-finds-in-your-scripts)).
-   Without sf-pex-tools it says so, and you add those by hand (see [The mods file](#the-mods-file)).
+   Without sf-pex-tools it says so, and you add the functions, quest stages and replaced scripts by hand (see
+   [The mods file](#the-mods-file)).
 
    When init finds nothing it can watch by name (no overridden master records with Editor IDs, or none whose
    master the plugin lists, which it notes as possibly damaged or unusual, and nothing from the scripts), it writes
@@ -403,7 +407,8 @@ Each line of a `check` report starts with a level:
 - `NOTE`: the master changed, but not in anything your mod uses, or a name in your mods file needs checking. It's
   worth a look, but no rebuild is needed.
 - `WARN`: a folder holds several files whose names differ only in case (Linux and Proton), so the game may load a
-  different copy than the one checked. Remove the extra copies.
+  different copy than the one checked: remove the extra copies. Or your mods file has a key that sf-patch-day
+  doesn't know, so nothing under it is checked: correct its spelling (see [The mods file](#the-mods-file)).
 - `ACTION`: something your mod uses changed. A copied record changed, a record or quest stage is gone, a FormID
   moved, a script function is gone or takes a different number of arguments, or a master script your mod replaces
   changed, is new or is gone. Rebuild, and retest. The last line
@@ -439,10 +444,18 @@ functions it missed, so those get a `SKIP`. `snapshot` already names the records
 can't find on its summary line, and `check` compares records again only after the master changed, so check the
 snapshot's line for typos.
 
-The baseline holds only sizes, hashes, FormIDs, stage numbers, condition counts and function names. It never holds
-record contents or script code (for a replaced script it holds only two hashes), so you can keep it in a
-public repository. One thing to check first: when `snapshot` says the function or replaced-script checks were skipped
-because sf-pex-tools couldn't be loaded or is too old, the baseline holds that message too, with the folder's path.
+A baseline holds:
+
+- the sf-patch-day version, the date, and the sf-pex-tools version when sf-pex-tools was used;
+- for each master: its file name, size, modification time and hash, and its highest own FormID and probe FormID;
+- for each listed record: its Editor ID, type, FormID and a hash, and a quest's stage numbers, or the condition count
+  and a hash of the conditions (for condition forms and story manager nodes);
+- for each listed function: its script's path, its name and its argument count;
+- for each replaced script: its path, the archive's name and two hashes.
+
+It never holds record contents or script code, so you can keep it in a public repository. One thing to check first:
+when `snapshot` says the function or replaced-script checks were skipped because sf-pex-tools couldn't be loaded or is
+too old, the baseline holds that message too, with the folder's path.
 
 ## The mods file
 
@@ -476,6 +489,10 @@ is a made-up example, and [examples/mods.schema.json](examples/mods.schema.json)
 - `replaces`: the master's scripts that your mod ships its own copy of, by script path (see
   [Scripts your mod replaces](#scripts-your-mod-replaces)). These checks need sf-pex-tools too.
 
+`snapshot` and `check` name each key of a master or record entry that they don't know, such as `record` for
+`records`, in a `WARN` line. Nothing under such a key is checked. `check` then ends with exit 1, or 2 when
+something needs a rebuild. `snapshot` still writes the baseline.
+
 ### Scripts your mod replaces
 
 When your mod ships its own copy of a master's script, the game runs your copy, and an update that changes the
@@ -485,12 +502,16 @@ loose file, and `check` compares the code. A script that was only compiled again
 of the same master, counts as unchanged. So does one where only upper and lower case differ, also in text, because
 the compiler can change that by itself. Two limits remain. A letter-case change in the name of a variable, property,
 function or local variable can still show as CHANGED, because the names are sorted before they are compared. And
-sf-pex-tools 0.2.0 lists Auto properties whose names start with `temp` alike, so an update that only swaps two of them
-shows as unchanged.
+versions of sf-pex-tools before 0.3.0 list Auto properties whose names start with `temp` alike, so with them an
+update that only swaps two of them shows as unchanged.
+
+Another version of sf-pex-tools can list the same code differently. So when a script shows as CHANGED and the
+baseline was taken with another version, or doesn't say which (one taken before 0.9.0), the line says so: run
+`check` again with the version you used for the snapshot (`--pex-tools <its folder>`). It stays `ACTION` (exit 2).
 
 When one of the master's archives can't be read, or none is found, both
-commands stop with exit 3 and name it. They also stop when sf-pex-tools can't read a listed script: sf-pex-tools
-0.2.0 can't read one that checks for an array type (`is Form[]`). Take that script out of `replaces` and compare it
+commands stop with exit 3 and name it. They also stop when sf-pex-tools can't read a listed script: versions
+before 0.3.0 can't read one that checks for an array type (`is Form[]`). Take that script out of `replaces` and compare it
 by hand. Opening all of Starfield's general archives added about 25 seconds to each run on one PC.
 
 This run uses made-up files. The master's update gave a function of the replaced script a new argument:
@@ -498,7 +519,7 @@ This run uses made-up files. The master's update gave a function of the replaced
 ```
 > .\sf-patch-day.cmd drift init MyMod\MyMod.esm -o mods.json --data Data
 wrote mods.json: 0 overridden record(s), 0 master script function(s) your scripts call and 0 master quest(s) they set stages on, in 1 master(s)
-  read 1 of your mod's own script(s) with sf-pex-tools 0.2.0 (C:\Tools\sf-pex-tools)
+  read 1 of your mod's own script(s) with sf-pex-tools 0.4.0 (C:\Tools\sf-pex-tools)
   ExampleCreation.esm: 0 record(s), 1 script(s) your mod replaces
 Next: check the file, add anything else your mod relies on, then run drift snapshot (with sf-pex-tools, for the script checks).
 
@@ -655,7 +676,7 @@ reads files, folders and zips; in folders and zips it reads every `.exe` and `.d
 
 ```
 > .\sf-patch-day.cmd scan "D:\Downloads\SomeTool\SomeTool.exe"
-sf-patch-day 0.8.1 scan
+sf-patch-day 0.9.0 scan
 Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
 
 == SomeTool.exe
@@ -694,8 +715,7 @@ What each line means:
   (network, process launch, runtime DLL loading and code patching).
 - **web addresses, host names, IP-address-like text:** found in the file's text (plain and UTF-16). Version
   numbers that look like addresses (1.0.0.0) are left out, and so is UTF-16 address-like text right after a name that
-  ends in "Version" (the entries of a program's version resource). A host name or address kept in a Windows string
-  table can be missed or shown with an extra character. Certificate, schema and license addresses are counted
+  ends in "Version" (the entries of a program's version resource). Certificate, schema and license addresses are counted
   as "usually harmless" and not listed (add `--show-strings` to see them). Addresses inside the signature itself
   are skipped.
 - **network names in its text but not in its imports:** network DLL or function names written in the file but
@@ -705,12 +725,14 @@ What each line means:
 - **PyInstaller bundle:** the Python version, the app's entry scripts, the other packages bundled (libraries, or
   the app's own code), the network modules bundled (`urllib.request`, `socket` and others; bundled isn't proof
   they're used), and web addresses and network names found in the app's own scripts. Add `--list-bundle` to list
-  everything bundled. The scripts are read as text, not decompiled.
+  everything bundled. The scripts are read as text, not decompiled. A module or file that lies past the end of the
+  archive, or whose data is cut short or damaged, is counted and named as one that couldn't be read.
 - **network signs:** a one-line summary. "web addresses only" usually means a home page or help link.
 - **how sure:** what limits the evidence, such as a packed file or a .NET program.
 
 Options: `--json` prints the report as JSON (each file's `what`, `built_with`, `signature`, `imports`, `risk`,
-`exports`, `text`, `pyinstaller`, `network_signs` and `how_sure`); `--show-strings` lists every address and name
+`exports`, `text`, `pyinstaller`, `network_signs` and `how_sure`; under `pyinstaller`, `unreadable` names up to 50
+of the bundled files that couldn't be read, mostly with the reason, and `unreadable_count` counts them all); `--show-strings` lists every address and name
 instead of the first 15; `--list-bundle` lists a PyInstaller program's contents. Exit 0 when every file was read,
 3 when a file or path couldn't be read (the others are still reported).
 
@@ -718,12 +740,13 @@ instead of the first 15; `--list-bundle` lists a PyInstaller program's contents.
 
 `scan --compare <old> <new>` takes two zips or two folders (or one of each), such as a tool's last release and its new
 one. It lists the files added, removed and changed by SHA-256. For each changed program it lists the imports added and
-removed, the link time, the signature, the findings that changed and `how sure`. A real run on two releases of one of
+removed, the link time, the signature, the findings that changed and `how sure`. Usually harmless addresses
+(certificates, schemas, licenses) that were added or removed are only counted, on their own line. A real run on two releases of one of
 our tools, with the names changed and the output shortened:
 
 ```
 > .\sf-patch-day.cmd scan --compare SomeTool-1.0.0.zip SomeTool-1.0.1.zip
-sf-patch-day 0.8.1 scan --compare
+sf-patch-day 0.9.0 scan --compare
 Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
 old: SomeTool-1.0.0.zip
 new: SomeTool-1.0.1.zip
@@ -748,14 +771,14 @@ When a side keeps all its files in one top folder (often named by version) and m
 compared inside that folder, and the report says so. Added programs and zips aren't looked into: run `scan` on them.
 For a changed zip inside a release, only its size and hash are given: run `scan --compare` on its old and new copy. `--json`
 gives `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each with `program`: `link_time`, `signature`,
-`imports`, `findings`, `how_sure` and `problems`), `unchanged`, `summary`, `problems` and `exit`. A program that holds
+`imports`, `findings`, `harmless_addresses` (the numbers `added` and `removed`), `how_sure` and `problems`), `unchanged`, `summary`, `problems` and `exit`. A program that holds
 no link date (most .NET DLLs and Go programs) shows `none`, and `null` in `--json`. Go and Rust programs store their
 texts back to back, so an address in one can end with the start of the next text, and the same address can be listed
 as both added and removed; a NOTE says so. The files and modules bundled in a PyInstaller program are compared by name
 only, so one that changed under the same name isn't listed; a NOTE says that too. Exit 0 when every file
 was read, 3 otherwise, or when there was nothing to compare; differences don't change the exit code. A program read only
 in part (see [Exit codes](#exit-codes)) counts as read, and a NOTE under it says what is missing. A large program takes a
-while (about a minute to compare two releases of a 51 MB one).
+while (about half a minute to compare two releases of a 51 MB one).
 
 ## Where things are: Steam, Game Pass, MO2 and Vortex
 
@@ -783,7 +806,7 @@ folders and shows them only to programs it starts:
 | Code | dlls | drift check |
 |---|---|---|
 | 0 | Every plugin checked works. | No change. |
-| 1 | Some plugins need Address Library (even if SFSE would then refuse them too), may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped (such as for a record, function or replaced script the baseline doesn't hold); or a WARN about copies of a file. |
+| 1 | Some plugins need Address Library (even if SFSE would then refuse them too), may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped (such as for a record, function or replaced script the baseline doesn't hold); or a WARN (copies of a file, or a key in the mods file that isn't known). |
 | 2 | SFSE refuses at least one plugin (LOCKED), or the install is Game Pass and an SFSE plugin was checked (SFSE doesn't run there; with no plugin checked, Game Pass alone gives 0). | Rebuild: something your mod uses changed. |
 | 3 | A file couldn't be read, or the command was wrong. | A file couldn't be read, or the command was wrong. |
 
@@ -832,8 +855,9 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
 - `scan` shows what a program could do, not what it does. A packed program, or one that loads code at run time, can hide more than its imports and text show. It reads a PyInstaller app's scripts as text and doesn't decompile them, and it doesn't look inside installers or .NET single-file bundles.
 - `scan` checks only embedded signatures, and only on Windows. Windows' own files, signed through catalogs, show as not signed.
 - It doesn't download updates, and it doesn't turn plugins off for you.
-- `--log`, `-o` and `creations --saved` refuse a path that names a plugin, archive or program file, a folder, a name
-  with a colon (on Windows), or one of the input files; `--log` also refuses the other file the run writes, and with
+- `--log`, `-o` and `creations --saved` refuse a path that names a plugin, archive, script or program file (such as
+  `.esm`, `.ba2`, `.pex`, `.exe`, `.dll`, `.cmd` or `.ps1`), a folder, a name with a colon (on Windows), or one of
+  the input files; `--log` also refuses the other file the run writes, and with
   `scan --compare` any place inside a folder being compared. Give a new `.txt`, `.log` or `.json` name instead.
 - A Windows long-path prefix (`\\?\`) is not treated as the same folder as the plain spelling, so the check that
   stops a write into the game folder can miss it.

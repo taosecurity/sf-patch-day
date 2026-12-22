@@ -163,6 +163,27 @@ CLSF_PDB_TEXT = (b"\0D:\\build\\commonlibsf\\include\\RE\\Made.h\0RE::Alpha\0RE:
                  b"RE::Delta\0")
 
 
+def string_table(*blocks, rva=0x1000):
+    """A resource section that holds only string tables (type 6), to load at rva: each block is a list of up to 16
+    strings, or bytes to use as they are. Point directory 2 at it."""
+    def directory(*entries):
+        return bytes(12) + struct.pack("<HH", 0, len(entries)) + b"".join(struct.pack("<II", *e) for e in entries)
+
+    raw = [b if isinstance(b, bytes) else b"".join(struct.pack("<H", len(s)) + s.encode("utf-16-le")
+                                                   for s in b + [""] * (16 - len(b))) for b in blocks]
+    n, sub = len(raw), 0x80000000
+    names_at = 24
+    langs_at = names_at + 16 + 8 * n
+    entries_at = langs_at + 24 * n
+    at = entries_at + 16 * n
+    out = directory((6, sub | names_at)) + directory(*[(i + 1, sub | langs_at + 24 * i) for i in range(n)])
+    out += b"".join(directory((1033, entries_at + 16 * i)) for i in range(n))
+    for b in raw:
+        out += struct.pack("<IIII", rva + at, len(b), 0, 0)
+        at += len(b)
+    return out + b"".join(raw)
+
+
 # ---- scan: more parts of a program file --------------------------------------------------------------------------
 PE_SECTION_HEADER = 0x58 + 240  # where pe_file's one section header starts (64-bit)
 

@@ -9,8 +9,9 @@ DLL reaches the terminal through this module. Names are matched exactly, in any 
 as api-ms-win-core-processthreads-l1-1-0.dll make the DLL name unreliable), except network, which goes by DLL name.
 
 For `dlls`, whose_code() adds what helps a reader tell the plugin's own code from a library built into it: which of
-these imports (and the imports that write files) a library the DLL holds is known to use, and the file and DLL names
-in the DLL's text. Those names are the one text from the DLL shown here: only plain names (see _NAME), no folders.
+these imports (and the imports that write files or work out a hash) a library the DLL holds is known to use, and the
+file and DLL names in the DLL's text. Those names are the one text from the DLL shown here: only plain names (see
+_NAME), no folders.
 """
 import re
 
@@ -83,8 +84,12 @@ FIOPEN = "?_Fiopen@std@@"  # what a C++ file stream imports to open its file; sh
 COMMONLIBSF_WRAPS = _AW("CreateProcess", "LoadLibrary") + (
     "CreateFileA", "FlushInstructionCache", "VirtualProtectEx", "WriteProcessMemory", "VirtualAllocEx",
     "CreateRemoteThread")
-# (library, is it in these bytes, the imports above that its own source uses, the ones that count only as a whole
-# set). From the libraries' sources: Dear ImGui's default link opener, its XInput and DPI loaders and its settings
+# The bcrypt.dll functions CommonLibSF's hash code (REX/HASH.h) calls, always all of them. They work out a SHA-512
+# hash and have nothing to do with the network. A DLL with only some of them calls those itself.
+COMMONLIBSF_HASH = ("BCryptOpenAlgorithmProvider", "BCryptCloseAlgorithmProvider", "BCryptGetProperty",
+                    "BCryptCreateHash", "BCryptHashData", "BCryptFinishHash", "BCryptDestroyHash")
+# (library, is it in these bytes, the imports above that its own source uses, the sets that count only as a whole).
+# From the libraries' sources: Dear ImGui's default link opener, its XInput and DPI loaders and its settings
 # file; CommonLibSF's memory patching, module lookup, Address Library reader, settings file and network address
 # class (idTCP); spdlog's file and console sinks. spdlog's network sinks are left out: few plugins build them in.
 LIBRARY_USES = (
@@ -92,7 +97,7 @@ LIBRARY_USES = (
      _AW("ShellExecute") + ("LoadLibraryA", "GetProcAddress", "fopen", "_wfopen"), ()),
     (framework.COMMONLIBSF, lambda data: framework.decide(framework.scan(data))[0] == framework.COMMONLIBSF,
      ("GetProcAddress", "VirtualProtect", "CreateFileW", "WSAGetLastError", "htons", "ntohl",
-      "std::_Fiopen"), COMMONLIBSF_WRAPS),
+      "std::_Fiopen"), (COMMONLIBSF_WRAPS, COMMONLIBSF_HASH)),
     ("spdlog", lambda data: re.search(rb"\.\?A[VUW][A-Za-z0-9_@?$]{1,200}@spdlog@@", data) is not None,
      ("WriteFile", "_fsopen", "_wfsopen", "remove", "_wremove", "rename", "_wrename", "_mkdir", "_wmkdir"), ()))
 NAMES_SHOWN = 8  # file or DLL names shown on a line before "+N more"
@@ -197,23 +202,24 @@ def text_names(data):
 
 def whose_code(entries, risk, data, own=()):
     """The JSON 'whose_code' part: the libraries in the DLL with the imports that may come from each, the imports
-    that write files, and the file and DLL names in the DLL's text. DLL names leave out the imported DLLs and the
-    DLL's own names (`own`)."""
+    that write files, the ones CommonLibSF's hash code uses, and the file and DLL names in the DLL's text. DLL names
+    leave out the imported DLLs and the DLL's own names (`own`)."""
     have = {}
     for dll, funcs, _delayed in entries:
         for f in funcs:
             have.setdefault("std::_Fiopen" if f.startswith(FIOPEN) else f, clean(dll))
     writing = [f"{have[n]}!{n}" for n in WRITING if n in have]
-    evidence = [t for k in KINDS for t in risk[k]["imports"] + risk[k].get("other_process", [])] + writing
+    hashing = [f"{have[n]}!{n}" for n in COMMONLIBSF_HASH if n in have]
+    evidence = [t for k in KINDS for t in risk[k]["imports"] + risk[k].get("other_process", [])] + writing + hashing
     names, libraries = set(_names(evidence)), []
     for name, is_in, uses, whole in LIBRARY_USES:
-        uses += whole if names.issuperset(whole) else ()
+        uses += tuple(n for group in whole if names.issuperset(group) for n in group)
         may = [t for t in evidence if t.rsplit("!", 1)[1] in uses]
         if may and is_in(data):
             libraries.append({"name": name, "imports": may})
     files, dlls = text_names(data)
     skip = {dll.lower() for dll, _f, _d in entries} | {n.lower() for n in own}
-    return {"libraries": libraries, "write_imports": writing, "file_names": files,
+    return {"libraries": libraries, "write_imports": writing, "hash_imports": hashing, "file_names": files,
             "dll_names": [n for n in dlls if n.lower() not in skip]}
 
 
@@ -222,10 +228,15 @@ def whose_lines(whose, risk):
     out = []
     if whose["libraries"]:
         out.append("    whose code (a hint, not proof): " + "; ".join(
-            f"{', '.join(_names(lib['imports']))} may come from {lib['name']}" for lib in whose["libraries"]) +
+            f"{', '.join(_names(lib['imports']))} may come from {lib['name']}" +
+            (", where the BCrypt ones work out a SHA-512 hash and don't use the network"
+             if set(whose["hash_imports"]) & set(lib["imports"]) else "") for lib in whose["libraries"]) +
             " (found in this DLL; the plugin's own code can use the same imports)")
+    loading = risk["dll_loading"]["imports"]
+    if _names(loading) == ["GetProcAddress"]:  # by itself it loads nothing: it finds a function in a loaded DLL
+        loading = []
     for what, names, verb, imports in (("file", whose["file_names"], "write", whose["write_imports"]),
-                                       ("DLL", whose["dll_names"], "load", risk["dll_loading"]["imports"])):
+                                       ("DLL", whose["dll_names"], "load", loading)):
         if names and imports:
             out.append(f"    {what} names in its text: {_cut(names, shown=NAMES_SHOWN)} "
                        f"(it can {verb} {what}s: {_cut(_names(imports))})")

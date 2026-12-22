@@ -544,8 +544,8 @@ class TestRisk(Temp):
                                    "imports)")
         # Without the library's own text (a mention of its name isn't enough) nothing is said.
         for text in (b"", b"\0Uses Dear ImGui\0ImGui\0"):
-            self.assertEqual(self.whose(imports, text), ({"libraries": [], "write_imports": [], "file_names": [],
-                                                         "dll_names": []}, []))
+            self.assertEqual(self.whose(imports, text), ({"libraries": [], "write_imports": [], "hash_imports": [],
+                                                         "file_names": [], "dll_names": []}, []))
         # The library is there, but none of the imports is one it uses.
         self.assertEqual(self.whose([(K32, ["WinExec"], False)], self.IMGUI)[0]["libraries"], [])
 
@@ -563,6 +563,31 @@ class TestRisk(Temp):
         self.assertEqual(libs(some, self.SPDLOG), {"spdlog": ["WriteFile"]})
         self.assertEqual(libs(some, mk.PLAIN_SFSE_TEXT), {})
 
+    def test_whose_code_bcrypt(self):
+        # 0.9.0: CommonLibSF's hash code calls seven bcrypt.dll functions. All seven in a DLL that holds CommonLibSF may
+        # come from it; only some of them, or another function of bcrypt.dll, are the plugin's own.
+        seven = list(risk.COMMONLIBSF_HASH)
+        bcrypt = lambda funcs: [("bcrypt.dll", funcs, False)]  # noqa: E731
+        whose, lines = self.whose(bcrypt(seven + ["BCryptGenRandom"]), mk.COMMONLIBSF_TEXT)
+        tagged = [f"bcrypt.dll!{n}" for n in seven]
+        self.assertEqual(whose["libraries"], [{"name": "CommonLibSF", "imports": tagged}])
+        self.assertEqual(whose["hash_imports"], tagged)
+        self.assertEqual(lines, [f"    whose code (a hint, not proof): {', '.join(seven)} may come from CommonLibSF, "
+                                 "where the BCrypt ones work out a SHA-512 hash and don't use the network (found in this "
+                                 "DLL; the plugin's own code can use the same imports)"])
+        for funcs, text in ((seven[1:], mk.COMMONLIBSF_TEXT), (["BCryptGenRandom"], mk.COMMONLIBSF_TEXT),
+                            (seven, mk.PLAIN_SFSE_TEXT)):
+            whose, lines = self.whose(bcrypt(funcs), text)
+            self.assertEqual((whose["libraries"], lines), ([], []))
+        # It isn't a fifth kind of risk, and the verdict stays the same.
+        with_it = self.judge("Made.dll", mk.sfse_plugin(imports=bcrypt(seven), extra=mk.COMMONLIBSF_TEXT))
+        without = self.judge("Made.dll", mk.sfse_plugin(extra=mk.COMMONLIBSF_TEXT))
+        self.assertEqual(risk.found_kinds(with_it["risk"]), [])
+        self.assertEqual(with_it["verdict"], without["verdict"])
+        # Other libraries' lines don't get the words about the hash.
+        _whose, lines = self.whose([(K32, ["WriteFile"], False)] + bcrypt(seven), self.SPDLOG)
+        self.assertNotIn("BCrypt", lines[0])
+
     def test_names_in_text(self):
         # File and DLL names are listed only beside an import that can write or load, without folders. Endings,
         # sentences, imported DLLs and the DLL's own names (its file and its export table, test.dll) are left out.
@@ -573,6 +598,7 @@ class TestRisk(Temp):
         whose, lines = self.whose([(K32, ["LoadLibraryW", "DeleteFileW"], False), ("msvcp140.dll", [fiopen], False)], text)
         self.assertEqual(whose, {"libraries": [], "write_imports": ["kernel32.dll!DeleteFileW",
                                                                     "msvcp140.dll!std::_Fiopen"],
+                                 "hash_imports": [],
                                  "file_names": ["MadeMod.ini", "wide.toml", "{}.log"],
                                  "dll_names": ["helper.dll", "Other.dll"]})
         self.assertEqual(lines, ["    file names in its text: MadeMod.ini, wide.toml, {}.log (it can write files: "
@@ -581,6 +607,14 @@ class TestRisk(Temp):
         self.assertEqual(self.whose([(K32, ["VirtualProtect"], False)], text)[1], [])  # it can do neither
         many = b"\0" + b"\0".join(b"f%02d.txt" % i for i in range(11)) + b"\0"
         self.assertIn("f07.txt, +3 more (it can write", self.whose([(K32, ["WriteFile"], False)], many)[1][0])
+
+    def test_get_proc_address_alone_loads_no_dll(self):
+        # 0.9.0: GetProcAddress finds a function in a DLL that is already loaded.
+        text = b"\0helper.dll\0"
+        whose, lines = self.whose([(K32, ["GetProcAddress"], False)], text)
+        self.assertEqual((whose["dll_names"], lines), (["helper.dll"], []))
+        self.assertEqual(self.whose([(K32, ["GetProcAddress", "LoadLibraryExW"], False)], text)[1],
+                         ["    DLL names in its text: helper.dll (it can load DLLs: LoadLibraryExW, GetProcAddress)"])
 
     def test_message_is_not_a_file_name(self):
         text = (b"\0Failed to load config.ini\0Could not open Helper.dll\0User Data.json\0My Mod 2.dll\0" +
@@ -1199,7 +1233,10 @@ class TestDrift(Temp):
         out_file = self.p("src", "mods.json")
         code, out = run("drift", "init", mod, "-o", out_file, "--data", self.data)
         self.assertEqual(code, 0, out)
-        self.assertIn("has nothing to watch yet", out)
+        self.assertIn("has nothing to watch yet. Add at least one master with the records, quest stages, script "
+                      "functions or replaced scripts your mod relies on", out)
+        if TOOLS:
+            self.assertIn("call no master script functions, set no master quest stages and replace no master scripts", out)
         self.assertNotIn("Next: add the quest stages", out)  # not the line that sends you straight to snapshot
         code, out = run("drift", "snapshot", "--mods", out_file, "-o", self.base, "--data", self.data)
         self.assertEqual(code, 3)
@@ -1896,6 +1933,32 @@ class TestDriftReplacedScripts(Temp):
         self.assertEqual(code, 2, out)
         self.assertIn("CHANGED in TestMaster - Main.ba2", out)
 
+    def test_changed_after_another_pex_tools_version(self):
+        # (0.9.0) Two versions can list the same code differently, so CHANGED may only mean "compiled again".
+        self.init_and_snapshot()
+        with open(self.base, encoding="utf-8") as f:
+            b = json.load(f)
+        self.assertEqual(b["pex_tools"], TOOLS.pex.VERSION)
+        self.archive(mk.pex("TM:Api", "TM:Base", functions=[("Ping", [], [], [])]))
+        code, out = self.drift("check")
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("compiled again", out)  # the same version: the code did change
+        for was, want in (("0.0.9", f"the snapshot was taken with sf-pex-tools 0.0.9 and this check used "
+                                    f"{TOOLS.pex.VERSION}, which can list the same code differently. To tell, run "
+                                    f"this check again with sf-pex-tools 0.0.9 (--pex-tools <its folder>)"),
+                          (None, f"the baseline doesn't say which sf-pex-tools version took it (this check used "
+                                 f"{TOOLS.pex.VERSION})")):
+            b.pop("pex_tools", None)
+            if was:
+                b["pex_tools"] = was
+            with open(self.base, "w", encoding="utf-8") as f:
+                json.dump(b, f)
+            code, out = self.drift("check")
+            self.assertEqual(code, 2, out)
+            line = next(x for x in out.splitlines() if "CHANGED in" in x)
+            self.assertTrue(line.startswith("ACTION "), line)
+            self.assertIn("Or it was only compiled again: " + want, line)
+
     def test_the_same_file_is_unchanged_when_the_listing_differs(self):
         # A later sf-pex-tools may list the same code in other words.
         self.init_and_snapshot()
@@ -2328,6 +2391,47 @@ class TestSchema(unittest.TestCase):
         with open(os.path.join(os.path.dirname(HERE), "examples", "mods.example.json"), encoding="utf-8") as f:
             self.assertEqual(schema_problems(json.load(f)), [])
         self.assertTrue(schema_problems({"masters": {"bad/name.esm": {"records": [{"type": "QUSTX"}]}}}))
+
+    def test_known_keys_match_the_schema(self):
+        examples = os.path.join(os.path.dirname(HERE), "examples")
+        with open(os.path.join(examples, "mods.schema.json"), encoding="utf-8") as f:
+            master = json.load(f)["properties"]["masters"]["additionalProperties"]["properties"]
+        self.assertEqual(sorted(drift.MASTER_KEYS), sorted(master))
+        self.assertEqual(sorted(drift.RECORD_KEYS), sorted(master["records"]["items"]["properties"]))
+        self.assertEqual(drift.unknown_keys(drift.load_mods(os.path.join(examples, "mods.example.json"))), [])
+
+
+class TestMisspelledKey(Temp):
+    """(0.9.0) A key the tool doesn't know was accepted without a word, and nothing under it was watched."""
+
+    def drift(self, spec, *extra):
+        write(self.p("Data", "Starfield.esm"), mk.plugin(0x1))
+        write(self.p("Data", "TestMaster.esm"), master_esm())
+        write(self.p("mods.json"), json.dumps({"mod": "MyMod.esm", "masters": {"TestMaster.esm": spec}}).encode())
+        files = ("--mods", self.p("mods.json"), "--data", self.p("Data"))
+        return (run("drift", "snapshot", *files, "-o", self.p("base.json"), "--force"),
+                run("drift", "check", *files, "--baseline", self.p("base.json"), *extra))
+
+    def test_named_in_snapshot_and_check(self):
+        spec = {"replace": ["scripts/TM/Api.pex"], "records": [{"edid": "TM_Glob"}, {"edid": "TM_Quest", "stage": [5]}]}
+        (code, snap), (check_code, out) = self.drift(spec)
+        self.assertEqual((code, check_code), (0, 1), snap + out)
+        for text in (snap, out):
+            self.assertIn("WARN   mods file: \"TestMaster.esm\" has the key \"replace\", which sf-patch-day doesn't "
+                          "know, so nothing under it is checked. Known keys: used_by, ba2, records, functions, "
+                          "replaces", text)
+            self.assertIn("WARN   mods file: \"TestMaster.esm\".records[1] (TM_Quest) has the key \"stage\"", text)
+            self.assertEqual(text.count("WARN "), 2 if text is snap else 3, text)  # check's RESULT line names them
+        self.assertIn("RESULT: no change found, but see the WARN lines above (exit 1)", out)
+        rep = json.loads(self.drift(spec, "--json")[1][1])
+        self.assertEqual(([f["level"] for f in rep["findings"]].count("WARN"), rep["exit"]), (2, 1))
+
+    def test_known_keys_give_no_line(self):
+        spec = {"used_by": ["MyMod.esm"], "records": [{"edid": "TM_Quest", "type": "QUST", "copied": True,
+                                                       "stages": [10], "why": "x", "used_by": "y"}]}
+        for code, text in self.drift(spec):
+            self.assertEqual(code, 0, text)
+            self.assertNotIn("WARN", text)
 
 
 @unittest.skipIf(TOOLS is None, "sf-pex-tools not found (set SF_PEX_TOOLS)")
@@ -2909,10 +3013,27 @@ class TestInitScriptOwnership(Temp):
         self.assertNotIn("read None", out)
         self.assertNotIn("function(s) your scripts call", out)
         self.assertIn("note: scripts not read: made-up failure", out)
-        self.assertIn("Next: add the quest stages your scripts set and the master script functions they call by "
-                      "hand", out)
+        # 0.9.0: these messages left out the master scripts the mod replaces.
+        self.assertIn("Next: add by hand the quest stages your scripts set, the master script functions they call and "
+                      "the master scripts your mod replaces", out)
         with open(self.p("m.json"), encoding="utf-8") as f:
-            self.assertIn("its scripts couldn't be read", json.load(f)["about"])
+            self.assertIn("its scripts couldn't be read. Add quest stages your scripts set, master script functions "
+                          "they call by name and master scripts your mod replaces;", json.load(f)["about"])
+
+    def test_init_without_sf_pex_tools_names_replaced_scripts(self):
+        from unittest import mock
+        data, mod = self.p("Data"), self.p("src", "Made.esm")
+        tm_world(data)
+        write(mod, mk.plugin(0x1, ["Starfield.esm", "TestMaster.esm"], [
+            mk.group("QUST", [mk.record("QUST", 0x01000800, [mk.edid("TM_Quest")])])]))
+        with mock.patch.object(cli.pextools, "find", lambda *_a: (None, "sf-pex-tools not found")):
+            code, out = run("drift", "init", mod, "-o", self.p("m.json"), "--data", data)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Next: add the quest stages your scripts set, the master script functions they call and the "
+                      "master scripts your mod replaces (or run init again with sf-pex-tools)", out)
+        with open(self.p("m.json"), encoding="utf-8") as f:
+            self.assertIn("without sf-pex-tools. Add quest stages your scripts set, master script functions they call "
+                          "by name and master scripts your mod replaces;", json.load(f)["about"])
 
 
 # ---- creations: the Creations change report -------------------------------------------------------------------
@@ -3353,6 +3474,40 @@ class TestProgramIsNeverAnOutput(Temp):
                     self.assertIn("has the name of a plugin, archive or program", text)
                     with open(path, "rb") as f:
                         self.assertEqual(f.read(), mk.pe_file())
+
+
+class TestProgramNameIsReadFromTheFullPath(Temp):
+    """(0.9.0) Every program ending is refused, and a path that ends in "\\." can't hide it."""
+
+    def test_program_names(self):
+        mods, cat = self.p("mods.json"), self.p("game", "ContentCatalog.txt")
+        write(mods, b'{"masters": {}}')
+        write(cat, mk.catalog({"a": mk.creation("Example Hats")}))
+        ends = [("tool" + e, "") for e in (".asi", ".bat", ".CMD", ".com", ".msi", ".ps1", ".scr", ".sys", ".vbs")]
+        ends += [("tool.exe", os.sep + "."), ("tool.exe", os.sep + "x" + os.sep + ".."), ("tool.asi", ".")]
+        ends += [("tool.exe", "/."), ("tool.exe", "\\.\\")] if os.name == "nt" else []
+        for name, tail in ends:
+            path = self.p("tools", name)
+            write(path, mk.pe_file())
+            for argv in (["scan", self.p("tools"), "--log", path + tail],
+                         ["drift", "snapshot", "--mods", mods, "-o", path + tail, "--force"],
+                         ["creations", "--catalog", cat, "--saved", path + tail]):
+                with self.subTest(f"{argv[0]} {name}{tail}"):
+                    code, text = run(*argv)
+                    self.assertEqual(code, 3, text)
+                    self.assertIn("has the name of a plugin, archive or program", text)
+                    with open(path, "rb") as f:
+                        self.assertEqual(f.read(), mk.pe_file())
+
+    @unittest.skipUnless(os.name == "nt", "elsewhere a dot at the end is part of the name")
+    def test_log_equal_to_out_with_a_dot_at_the_end(self):
+        mods, out = self.p("mods.json"), self.p("new.json")
+        write(mods, b'{"masters": {}}')
+        for tail in (".", " ", "\\."):
+            code, text = run("drift", "snapshot", "--mods", mods, "-o", out, "--log", out + tail)
+            self.assertEqual(code, 3, text)
+            self.assertIn("is the same file as -o/--out", text)
+            self.assertFalse(os.path.exists(out))
 
 
 class TestSavedIsCheckedLikeAnOutput(Temp):

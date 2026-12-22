@@ -77,6 +77,8 @@ NET_TEXT_NAMES = sorted({n for n in risk.NETWORK_FUNCS if len(n) >= 9 and not n.
                         set(risk.NETWORK_DLLS), key=len, reverse=True)
 NET_TEXT = re.compile(rb"(?<![A-Za-z0-9_])(" + b"|".join(re.escape(n.encode()) for n in NET_TEXT_NAMES) +
                       rb")(?![A-Za-z0-9_])", re.I)
+# A whole word long enough to hold one of those names. Finding these first is many times faster than NET_TEXT alone.
+NET_WORD = re.compile(rb"[A-Za-z0-9_.]{%d,}" % min(len(n) for n in NET_TEXT_NAMES))
 DOTNET_NET = re.compile(rb"(?<![A-Za-z0-9_])(HttpClient|WebClient|HttpWebRequest|WebRequest|TcpClient|"
                         rb"UdpClient|TcpListener|HttpListener|ClientWebSocket|DownloadString|DownloadFile|"
                         rb"DownloadData|UploadString|UploadData|UploadFile|GetStringAsync|PostAsync|"
@@ -244,6 +246,12 @@ def _matches(rx, data, ranges):
         yield from rx.finditer(data, start, end)
 
 
+def _net_names(data, ranges):
+    """NET_TEXT's matches in the ranges, searched for only inside the words that can hold one."""
+    for word in _matches(NET_WORD, data, ranges):
+        yield from NET_TEXT.finditer(data, word.start(), word.end())
+
+
 def _find(rx, data, ranges, wide=False, limit=MAX_FOUND, keep=None):
     """Distinct matches, up to limit (None: all); keep(text) filters before the limit counts, so filtered-out text
     can't push real finds past it."""
@@ -280,18 +288,33 @@ def _version_like(ip):
     return parts[0] == 0 or parts[3] == 0 and (parts[0] < 10 or parts[1] == 0) or ip == "255.255.255.255"
 
 
-def text_signs(data, imports, is_dotnet, skip=None, modules=(), full=False):
+def text_signs(data, imports, is_dotnet, skip=None, modules=(), full=False, tables=()):
     """Network signs in the file's text (ASCII and UTF-16). skip: (offset, size) of the certificate table, whose
     certificate addresses (OCSP, CRL, the signer's web site) aren't the program's own. modules: a PyInstaller
     bundle's dotted module names, which look like host names. is_dotnet: look for .NET network names. full: every
-    find, with no limit per list (two cut lists can't be compared), and host names that are also in a web address."""
+    find, with no limit per list (two cut lists can't be compared), and host names that are also in a web address.
+    tables: pe.PE.string_tables(). The length before each string there reads as one more character, so those strings
+    are searched by themselves: joined by line ends, which no find can hold."""
     most, few = (None, None) if full else (MAX_FOUND, 40)
     ranges = [(0, len(data))] if not skip else [(0, skip[0]), (skip[0] + skip[1], len(data))]
+    holes = [t[:2] for t in tables] + ([(skip[0], skip[0] + skip[1])] if skip else [])
+    wide_ranges, at = [], 0
+    for start, end in sorted(holes):
+        if start > at:
+            wide_ranges.append((at, start))
+        at = max(at, end)
+    wide_ranges.append((at, len(data)))
+    table_text = b"\n\0".join([b""] + [s for t in tables for s in t[2]] + [b""])
+
+    def find_wide(rx, keep):
+        return (_find(rx, data, wide_ranges, True, most, keep) +
+                _find(rx, table_text, [(0, len(table_text))], True, most, keep))
+
     # Real and harmless addresses are kept apart before the limit, so harmless ones can't crowd out real ones.
     urls = list(dict.fromkeys(_find(URL_A, data, ranges, False, most, lambda u: not harmless(u)) +
-                              _find(URL_W, data, ranges, True, most, lambda u: not harmless(u))))[:most]
+                              find_wide(URL_W, lambda u: not harmless(u))))[:most]
     harmless_urls = list(dict.fromkeys(_find(URL_A, data, ranges, False, most, harmless) +
-                                       _find(URL_W, data, ranges, True, most, harmless)))[:most]
+                                       find_wide(URL_W, harmless)))[:most]
     url_hosts = set() if full else {_host(u) for u in urls + harmless_urls}
     mods = _dotted_prefixes(modules)
 
@@ -302,11 +325,11 @@ def text_signs(data, imports, is_dotnet, skip=None, modules=(), full=False):
         return not _version_like(i)
 
     hosts = list(dict.fromkeys(_find(HOST, data, ranges, False, most, real_host) +
-                               _find(HOST_W, data, ranges, True, most, real_host)))[:most]
+                               find_wide(HOST_W, real_host)))[:most]
     ips = list(dict.fromkeys(_find(IP, data, ranges, False, most, real_ip) +
-                             _find(IP_W, data, ranges, True, most, real_ip)))[:most]
+                             find_wide(IP_W, real_ip)))[:most]
     imported = {dll for dll, _f, _d in imports} | {f.lower() for _d, funcs, _x in imports for f in funcs}
-    named = [n for n in dict.fromkeys(m.group(1).decode("ascii") for m in _matches(NET_TEXT, data, ranges))
+    named = [n for n in dict.fromkeys(m.group(1).decode("ascii") for m in _net_names(data, ranges))
              if n.lower() not in imported and n.lower().removesuffix(".dll") + ".dll" not in imported]
     dotnet = _find(DOTNET_NET, data, ranges, limit=few) if is_dotnet else []
     return {"urls": urls, "harmless_urls": harmless_urls, "hosts": hosts, "ips": ips, "named_not_imported": named[:few],
@@ -364,7 +387,8 @@ def scan_one(item, full=False):
             except (pyinst.BundleError, TypeError, struct.error, IndexError) as e:
                 r["built_with"].append({"key": "pyinstaller_unreadable", "text": f"PyInstaller, but its contents "
                                                                                f"can't be read ({e})"})
-        r["text"] = text_signs(data, entries, p.is_dotnet(), p.certificate_table(), modules, full)
+        r["text"] = text_signs(data, entries, p.is_dotnet(), p.certificate_table(), modules, full,
+                               p.string_tables())
         return r
 
     try:
@@ -568,7 +592,8 @@ def _not_read(r):
     """What of one program couldn't be read, in plain words."""
     b = r.get("pyinstaller") or {}
     return ([f"import table not fully read: {r['imports']['problem']}"] if r["imports"]["problem"] else []) + (
-        [f"bundled files that couldn't be read: {_cut(b['unreadable'], False)}"] if b.get("unreadable") else []) + (
+        [x["text"] for x in r["built_with"] if x["key"] == "pyinstaller_unreadable"]) + (
+        [f"bundled files that couldn't be read {_unreadable(b, False, SHOWN)}"] if b.get("unreadable") else []) + (
         ["stopped at the decompression limit: not everything bundled was read"] if b.get("cut") else [])
 
 
@@ -599,6 +624,7 @@ def _program_changes(old_item, new_item):
         return {"error": "; ".join(errors)}
     fa, fb = _finding_lists(a), _finding_lists(b)
     findings = {k: _added_removed(fa[k], fb[k]) for k in fa}
+    harmless_urls = _added_removed(a["text"]["harmless_urls"], b["text"]["harmless_urls"])
     hosts = findings["host names"]  # a name the other side holds inside a web address is neither new nor gone
     for key, other in (("added", a), ("removed", b)):
         in_urls = {_host(u) for u in other["text"]["urls"] + other["text"]["harmless_urls"]}
@@ -608,6 +634,7 @@ def _program_changes(old_item, new_item):
                           "changed": _signature_changed(a["signature"], b["signature"])},
             "imports": _added_removed(a["full"]["imports"], b["full"]["imports"]),
             "findings": {k: v for k, v in findings.items() if v["added"] or v["removed"]},
+            "harmless_addresses": {k: len(v) for k, v in harmless_urls.items()},
             "how_sure": {"old": a["how_sure"], "new": b["how_sure"]},
             "problems": [f"{side}: {x}" for side, r in (("old", a), ("new", b)) for x in _not_read(r)] +
             _by_name_only(a, b) + _run_together(a, b, findings)}
@@ -718,8 +745,13 @@ def compare_report(rep, show_all=False):
             for key in ("added", "removed"):
                 if d[key]:
                     lines.append(f"  {title} {key} ({len(d[key])}): {_cut(d[key], show_all)}")
+        harmless_urls = p["harmless_addresses"]
         if not p["findings"]:
-            lines.append("  findings: the same")
+            lines.append("  findings: the same" + (", apart from usually harmless addresses"
+                                                   if any(harmless_urls.values()) else ""))
+        if any(harmless_urls.values()):
+            lines.append(f"  usually harmless addresses (certificates, schemas, licenses): {harmless_urls['added']} added, "
+                         f"{harmless_urls['removed']} removed")
         lines += [f"  NOTE: {x}" for x in p["problems"]]
         # "The same" is only as good as what was read: say what wasn't, for either side.
         lines.append(f"  how sure: {'; '.join(dict.fromkeys(p['how_sure']['new'] + p['how_sure']['old']))}")
@@ -744,6 +776,13 @@ def _cut(items, show_all, n=SHOWN):
     items = list(items)
     shown = items if show_all else items[:n]
     return ", ".join(shown) + (f", +{len(items) - len(shown)} more" if len(items) > len(shown) else "")
+
+
+def _unreadable(b, show_all, n):
+    """The count and names of the bundled files that couldn't be read (the list itself stops at 50 names)."""
+    shown = b["unreadable"] if show_all else b["unreadable"][:n]
+    more = b["unreadable_count"] - len(shown)
+    return f"({b['unreadable_count']}): {', '.join(shown)}" + (f", +{more} more" if more else "")
 
 
 def text_report(rep, show_strings=False, list_bundle=False):
@@ -857,7 +896,7 @@ def _bundle_lines(b, show_all, list_bundle):
                 if s["kind"] == "module":
                     out.append(f"      {s['where']}: {', '.join(s['urls'])}")
     if b["unreadable"]:
-        out.append(f"    couldn't be read: {_cut(b['unreadable'], show_all, 10)}")
+        out.append(f"    bundled files that couldn't be read {_unreadable(b, show_all, 10)}")
     if b["cut"]:
         out.append("    stopped at the decompression limit: not everything was read")
     if list_bundle:

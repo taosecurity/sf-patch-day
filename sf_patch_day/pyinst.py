@@ -92,30 +92,42 @@ class Budget:
         self.cut = False
 
     def inflate(self, blob):
-        """blob decompressed, up to the per-entry and per-program limits; None when it isn't zlib data."""
+        """(blob decompressed, up to the per-entry and per-program limits, or None when it isn't zlib data; whether
+        the data ends too early)."""
+        if not blob:  # an empty module: nothing to read
+            return b"", False
         if self.left <= 0:
             self.cut = True
-            return b""
+            return b"", False
         try:
             d = zlib.decompressobj()
             limit = min(MAX_ENTRY_OUT, self.left)
             out = d.decompress(blob, limit)
-            if d.unconsumed_tail:
-                self.cut = True
         except zlib.error:
-            return None
+            return None, False
+        at_limit = bool(d.unconsumed_tail) or len(out) == limit
+        if at_limit and not d.eof:
+            self.cut = True
         self.left -= len(out)
-        return out
+        return out, not d.eof and not at_limit
+
+
+PAST_END = "its place is past the end of the archive"
+CUT_SHORT = "its data is cut short"
 
 
 def _entry_bytes(data, start, entry, budget):
+    """(the entry's bytes or None, why it couldn't be read in full or None)."""
     _t, _n, pos, clen, _u, compressed = entry
     if pos < 0 or clen < 0 or start + pos + clen > len(data):
-        return None
+        return None, PAST_END
     if clen > MAX_RAW:
         budget.cut = True
     blob = bytes(data[start + pos:start + pos + min(clen, MAX_RAW)])
-    return budget.inflate(blob) if compressed else blob
+    if not compressed:
+        return blob, None
+    out, short = budget.inflate(blob)
+    return out, "its data is damaged" if out is None else CUT_SHORT if short else None
 
 
 # ---- a restricted marshal reader (the PYZ's module list only) -----------------------------------------------
@@ -272,9 +284,10 @@ def summarize(data, cookie, full=False):
            "other_packages": {}, "network_modules": [], "module_names": [], "code_signs": [], "unreadable": [], "cut": False,
            "toc": [{"type": e[0], "name": e[1], "size": e[4]} for e in toc]}
     for e in app_scripts:
-        blob = _entry_bytes(data, start, e, budget)
+        blob, problem = _entry_bytes(data, start, e, budget)
+        if problem:
+            out["unreadable"].append(f"{e[1]} ({problem})")
         if blob is None:
-            out["unreadable"].append(e[1])
             continue
         urls, names = _strings_info(blob)
         if urls or names:
@@ -283,14 +296,15 @@ def summarize(data, cookie, full=False):
     for e in toc:
         if e[0] != "z":
             continue
-        blob = _entry_bytes(data, start, e, budget)
+        blob, problem = _entry_bytes(data, start, e, budget)
+        if blob is not None:
+            try:
+                modules = read_pyz(blob)
+            except BundleError as err:
+                blob, problem = None, problem or err
+        if problem:
+            out["unreadable"].append(f"{e[1]} ({problem})")
         if blob is None:
-            out["unreadable"].append(e[1])
-            continue
-        try:
-            modules = read_pyz(blob)
-        except BundleError as err:
-            out["unreadable"].append(f"{e[1]} ({err})")
             continue
         out["modules"] += len(modules)
         names = {m[0] for m in modules}
@@ -303,15 +317,19 @@ def summarize(data, cookie, full=False):
                 continue
             out["other_packages"][top] = out["other_packages"].get(top, 0) + 1
             if pos < 0 or size < 0 or pos + size > len(blob):
+                out["unreadable"].append(f"{name} ({PAST_END})")
                 continue
-            code = budget.inflate(blob[pos:pos + size])
+            code, short = budget.inflate(blob[pos:pos + size])
             if code is None:  # encrypted (old PyInstaller) or damaged
                 out["unreadable"].append(name)
                 continue
+            if short:  # what is there is still searched
+                out["unreadable"].append(f"{name} ({CUT_SHORT})")
             urls, found = _strings_info(code)
             if urls or full and found:
                 out["code_signs"].append({"where": name, "kind": "module", "urls": urls, "names": found})
     out["cut"] = budget.cut
+    out["unreadable_count"] = len(out["unreadable"])
     out["unreadable"] = out["unreadable"][:50]
     log.info("pyinst", f"Python {pyver}, {len(toc)} entries, {out['modules']} modules "
                        f"({out['stdlib_modules']} standard library), {len(out['code_signs'])} places with network signs"

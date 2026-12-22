@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+### What's new
+
+- `drift snapshot` and `drift check` name each key in a master or record entry of the mods file that they don't know, in a `WARN` line. `check` then ends with exit 1, or 2 when something needs a rebuild.
+- `dlls` says that a plugin's seven `bcrypt.dll` imports may come from CommonLibSF, where they work out a SHA-512 hash and don't use the network. New JSON key `whose_code.hash_imports`.
+- `scan --compare` says how many usually harmless addresses were added or removed. New JSON key `harmless_addresses`.
+- `scan` is much faster on a large program: 12 seconds instead of 61 for a 51 MB one, with both versions run at the same time on one PC.
+- A baseline now records which sf-pex-tools version took it. New JSON key `unreadable_count` under `pyinstaller`.
+- The docs and the "not found" message name sf-pex-tools 0.4.0. Version 0.1.0 and newer still work.
+
+### Example
+
+Made-up files. The mods file says `record` for `records`, the snapshot was taken with sf-pex-tools 0.2.0, and the check ran with 0.4.0:
+
+    > .\sf-patch-day.cmd drift check --mods mods.json --baseline baseline.json --data Data
+    WARN   mods file: "ExampleCreation.esm" has the key "record", which sf-patch-day doesn't know, so nothing under it is checked. Known keys: used_by, ba2, records, functions, replaces
+    OK     ExampleCreation.esm: unchanged since 2026-12-22 (MyMod.esm)
+    ACTION   scripts/EC/DoorScript.pex: CHANGED in ExampleCreation - Main.ba2, and MyMod.esm replaces it: compare the new source with your copy and rebuild. Or it was only compiled again: the snapshot was taken with sf-pex-tools 0.2.0 and this check used 0.4.0, which can list the same code differently. To tell, run this check again with sf-pex-tools 0.2.0 (--pex-tools <its folder>)
+    RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)
+
+### Fixes
+
+- `--log` and `-o` could replace a program: with a name such as `tool.exe\.` or `tool.exe\x\..`, which Windows reads as `tool.exe`, or with a program or script name ending in `.asi`, `.bat`, `.cmd`, `.com`, `.msi`, `.ps1`, `.scr`, `.sys` or `.vbs`. `creations --saved` checks the same list. All are refused now, and so is a `--log` name that only differs from the `-o` file by a dot or space at the end. 0.7.0, 0.8.0 and 0.8.1 have this bug.
+- `scan` and `scan --compare` said nothing about a module or file in a PyInstaller program that lies past the end of the archive or is cut short. They name it now, and say how many bundled files couldn't be read. 0.7.0, 0.8.0 and 0.8.1 have this bug.
+- `drift check` reported a replaced script as CHANGED when it was only compiled again and the baseline was taken with another sf-pex-tools version. It still says `ACTION`, and now says that this may be the reason. If your baseline was taken before 0.9.0, it doesn't name the version: run `check` again with the sf-pex-tools version you used for the snapshot, or compare the script by hand. 0.8.0 and 0.8.1 have this bug.
+- `drift check` passed over a misspelled key in the mods file, so what was under it was never checked. 0.7.0, 0.8.0 and 0.8.1 have this bug: run `check` with 0.9.0 and read its `WARN` lines.
+- `dlls` said a plugin "can load DLLs" when the only such import was `GetProcAddress`. 0.8.0 and 0.8.1 have this bug.
+- `drift init` didn't name replaced scripts in its messages on what to add to the mods file. 0.8.0 and 0.8.1 have this bug.
+- `scan --compare` said "findings: the same" when usually harmless addresses had changed, without saying so. 0.8.0 and 0.8.1 have this.
+- `scan` could miss a host name or address in a Windows string table, or show a host name, IP address or web address with an extra character. 0.8.1 has this bug. 0.6.0, 0.7.0 and 0.8.0 show the extra character on web addresses too.
+
 ## 0.8.1 (2026-12-22)
 
 ### Fixes
