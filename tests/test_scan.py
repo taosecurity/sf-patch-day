@@ -607,6 +607,24 @@ class TestCompare(Temp):
         self.assertEqual(code, 0)
         self.assertEqual(opened.call_count, 4)
 
+    def test_unreadable_folder_is_not_removed_files(self):
+        for side in ("one", "two"):
+            self.put(os.path.join(side, "plugins", "x.txt"), b"x")
+            self.put(os.path.join(side, "y.txt"), b"y")
+        real, locked = os.scandir, os.path.join(self.tmp, "two", "plugins")
+
+        def scandir(path="."):
+            if path == locked:
+                raise PermissionError(13, "Permission denied", path)
+            return real(path)
+
+        with mock.patch.object(os, "scandir", scandir):
+            code, text = run("scan", "--compare", os.path.join(self.tmp, "one"), os.path.join(self.tmp, "two"))
+        self.assertEqual(code, 3)
+        self.assertNotIn("REMOVED", text)
+        self.assertIn("can't be read (Permission denied), so nothing was compared", text)
+        self.assertIn("RESULT: CANNOT CHECK", text)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

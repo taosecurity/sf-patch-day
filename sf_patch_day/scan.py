@@ -451,13 +451,18 @@ def _listing(path, side):
 
     if os.path.isdir(path):
         def unreadable(e):
-            problems.append((e.filename or path, f"can't be read ({e.strerror or e})"))
-        for root, dirs, names in os.walk(path, onerror=unreadable):
-            dirs.sort()
-            for f in sorted(names):
-                full = os.path.join(root, f)
-                name = os.path.relpath(full, path).replace(os.sep, "/")
-                add(name, dlls.Item(f"{side}: {name}", full))
+            raise e
+        try:
+            for root, dirs, names in os.walk(path, onerror=unreadable):
+                dirs.sort()
+                for f in sorted(names):
+                    full = os.path.join(root, f)
+                    name = os.path.relpath(full, path).replace(os.sep, "/")
+                    add(name, dlls.Item(f"{side}: {name}", full))
+        except OSError as e:  # the files in it would look removed or added
+            problems.append((e.filename or path, f"can't be read ({e.strerror or e}), so nothing was compared. Fix: "
+                                                 f"copy the release to a folder you can read"))
+            return None, problems
     elif os.path.isfile(path):
         try:
             with zipfile.ZipFile(path) as z:
