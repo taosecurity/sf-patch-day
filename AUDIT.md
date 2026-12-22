@@ -1,5 +1,19 @@
 # sf-patch-day: audits
 
+## Release review of 0.7.0 (2026-12-22)
+
+Range v0.6.0..9f4ec74 (public repo): `scan --compare`, the `dlls` verdicts in SFSE's own order, whose code an import may be, more framework hints, and the Go fix. Eight rounds of `/code-review high` and one of `/security-review`; the last round of each was clean on 9f4ec74.
+
+- Before the reviews, a bug hunt ran the documented commands on real files. It found one blocking problem, fixed in 7eff092: `scan --compare` showed C++ and by-number imports as codes.
+- Code review round 1: 8 blocking findings, fixed in 25b85d4 to fe5a944. `--log` could empty a file in a compared folder; lists cut at 500 gave false or missing differences; build hashes were shown as link dates; unread PyInstaller parts and look-alike certificates weren't mentioned; an unzipped release didn't line up with a zip that wraps it in a folder; zips of thousands of files took minutes; and `dlls` missed a DLL name in a real plugin.
+- Rounds 2 to 7: 12 blocking findings (3, 3, 2, 1, 2 and 1), fixed in c18636a to 9f4ec74. All but one were `scan --compare` saying something untrue or leaving out what it hadn't compared, such as a signer called "the same" when it can't be told, a host name listed as removed that the new program still holds, bundled files that changed under the same name, and programs inside a changed zip. The other was `dlls` listing a message such as "Failed to load config.ini" as a file name.
+- Each fix has its own test.
+- Code review round 8, on 9f4ec74: clean, 0 blocking. Its one finding is that a program read only in part still gives exit 0. `scan` already did that in 0.6.0 and the report says what is missing, so the behavior stays and the README and AGENTS.md now explain it.
+- Security review round 1, on 9f4ec74: clean, 0 findings. It checked that text from a scanned file is escaped before it is printed, that nothing read is run, unpacked to disk or deserialized, that a log can't overwrite an input, that an unconfirmed signer is never shown as confirmed, and the release job's new checksum comparison.
+- Left unfixed because they don't block: a damaged LZMA-compressed zip member stops the run with "unexpected error" (exit 3); `--compare` has no size limit when it hashes the files in a zip; two zips joined into one file are compared by the last one only; and an added DLL entry with no functions, or a DLL that moved between normal and delay loading, isn't listed.
+- Review receipts: written for every round, kept outside the repo.
+- After the reviewed commit only docs changed: the README, AGENTS.md, the CHANGELOG date and this section.
+
 ## Release review of 0.6.0 (2026-12-10)
 
 Range v0.5.4..00d15d0 (public repo), the new `scan` command. Four rounds of `/code-review high` and three of `/security-review`; the last round of each was clean on 00d15d0.
