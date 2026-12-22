@@ -561,6 +561,14 @@ def _run_together(a, b, findings):
     return []
 
 
+def _by_name_only(a, b):
+    """A note when a bundled file could have changed without a finding, or nothing."""
+    if a.get("pyinstaller") or b.get("pyinstaller"):
+        return ["the files bundled in a PyInstaller program are compared by name only, and its Python code only by the "
+                "addresses and network names in it, so a bundled file that changed under the same name isn't listed"]
+    return []
+
+
 def _program_changes(old_item, new_item):
     a, b = scan_one(old_item, full=True), scan_one(new_item, full=True)
     errors = [r["error"] for r in (a, b) if "error" in r]
@@ -575,7 +583,7 @@ def _program_changes(old_item, new_item):
             "findings": {k: v for k, v in findings.items() if v["added"] or v["removed"]},
             "how_sure": {"old": a["how_sure"], "new": b["how_sure"]},
             "problems": [f"{side}: {x}" for side, r in (("old", a), ("new", b)) for x in _not_read(r)] +
-            _run_together(a, b, findings)}
+            _by_name_only(a, b) + _run_together(a, b, findings)}
 
 
 def compare(old, new):

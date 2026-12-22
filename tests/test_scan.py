@@ -815,6 +815,16 @@ class TestCompare(Temp):
         self.assertEqual(code, 0)
         self.assertIn("RESULT: COMPARED: 0 added, 0 removed, 1 changed, 0 unchanged", text)
 
+    def test_bundled_files_are_compared_by_name(self):
+        def notes(old, new):
+            a, b = self.zip("a.zip", {"t.exe": old}), self.zip("b.zip", {"t.exe": new})
+            return [x for x in run("scan", "--compare", a, b)[1].splitlines() if x.startswith("  NOTE: ")]
+
+        found = notes(*(pyi_program(b"x", extra_entries=[("b", "helper.dll", dll, True)]) for dll in (b"MZ1", b"MZ2")))
+        self.assertEqual(len(found), 1)
+        self.assertIn("compared by name only", found[0])
+        self.assertEqual(notes(mk.pe_file(extra=b"one"), mk.pe_file(extra=b"two")), [])
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
