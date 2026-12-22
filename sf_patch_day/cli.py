@@ -49,7 +49,9 @@ def build_parser():
         "framework line: CommonLibSF, plain SFSE or can't tell, from text left in the DLL (and a same-name .pdb "
         "beside it), with the evidence, and whether it shows signs of using Address Library. A stripped or packed "
         "DLL gives can't tell, and gets a framework hints line. Each readable DLL also gets a risk evidence line "
-        "(network, process launch, runtime DLL loading and code patching imports). \"signature scans\" is printed "
+        "(network, process launch, runtime DLL loading and code patching imports), with lines under it, when there "
+        "is something to say, for the bundled library an import may come from (a hint) and the file and DLL names "
+        "in the DLL's text. \"signature scans\" is printed "
         "only when the DLL shows signs of a pattern scanner. None of this changes a verdict or the exit code. "
         "DLLs are read, never loaded or run."))
     d.add_argument("paths", nargs="*", metavar="PATH",

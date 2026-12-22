@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+
+### What's new
+
+- `scan --compare <old> <new>` shows what changed between two releases: files added, removed and changed by SHA-256, and for each changed program the imports added and removed, link time, signature and findings.
+- `dlls` says which bundled library (Dear ImGui, CommonLibSF or spdlog) a risk or file-writing import may come from, as a hint, and lists the file and DLL names written in the DLL's text (`whose_code` in `--json`).
+- The `framework hints` line for a "can't tell" plugin also gives the PDB file name it records and how many type names each namespace has, or `no RTTI`.
+
+### Example
+
+    > .\sf-patch-day.cmd scan --compare SomeTool-1.0.0.zip SomeTool-1.0.1.zip
+    ...
+    CHANGED  SomeTool.exe (51,673,497 -> 51,673,739 bytes)
+      ...
+      imports: the same
+      findings: the same
+    ...
+    RESULT: COMPARED: 0 added, 0 removed, 5 changed, 5 unchanged (evidence only, not a verdict)
+
+### Fixes
+
+`dlls` now follows SFSE's own checks, so some verdicts and reasons differ from 0.6.0:
+
+- Only version data format 0 is refused; a plugin with no name in its version data is refused.
+- The plugins SFSE blocks or limits by name are judged that way.
+- SFSE's order is used: Address Library, then the version list, then the SFSE version. A plugin that lacks its Address Library file and is also locked now says NEEDS ADDRESS LIBRARY (exit 1), and its reason says the file alone won't be enough.
+- A plugin with the old Address Library flag also needs the Address Library file.
+- In the installed plugins folder, only the DLLs directly in it are judged; a NOTE names each one skipped further down.
+- The RESULT line says when SFSE for the game version is missing.
+
+Also fixed:
+
+- `scan` no longer calls a program Go when it only holds Go's build-info marker in read-only data.
+- `creations --saved` refuses the same unsafe file names as `--log` and `-o`, `--log` refuses the file `-o` or the saved catalog uses, and a colon in an output file name is refused on Windows only.
+
 ## 0.6.0 (2026-12-10)
 
 ### What's new

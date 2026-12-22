@@ -9,7 +9,8 @@ Use sf-patch-day after a Starfield game update, or before installing an SFSE plu
 - `dlls`: which SFSE plugin DLLs load on this game version, and what each waits for (SFSE, Address Library, its
   author). It also says which framework each plugin was built with (CommonLibSF, plain SFSE or can't tell) and
   whether it shows signs of using Address Library. Each readable DLL also gets a "risk evidence" line (network,
-  process launch, runtime DLL loading and code patching imports), "signature scans" is printed only with signs of
+  process launch, runtime DLL loading and code patching imports, with lines under it for the bundled library an import
+  may come from and the file and DLL names in the DLL's text), "signature scans" is printed only with signs of
   a pattern scanner (else "says signature scans, but no pattern-scan signs found"), and a "can't tell" plugin gets
   a "framework hints" line.
 - `drift`: for a mod author, whether an update changed the records, quest stages or script functions their mod
@@ -20,7 +21,7 @@ Use sf-patch-day after a Starfield game update, or before installing an SFSE plu
   PyInstaller, installer, packed), whether it has an embedded signature and whether Windows accepts it (checked
   offline), what it imports, and signs of going online (network imports, web addresses, IP addresses, network
   names in its text, .NET network names, and web addresses in a PyInstaller app's own scripts). Evidence, not a
-  verdict; it never runs the file.
+  verdict; it never runs the file. `scan --compare <old> <new>` lists what changed between two releases.
 
 Don't use it to edit plugins, turn mods on or off, or download anything. It does none of those.
 
@@ -34,11 +35,11 @@ Don't use it to edit plugins, turn mods on or off, or download anything. It does
 
 1. Download `sf-patch-day-<version>.zip` and its `.sha256` from https://github.com/taosecurity/sf-patch-day/releases.
    The direct links have a `v` before the version in the tag:
-   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.6.0/sf-patch-day-0.6.0.zip` (add `.sha256`
+   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.7.0/sf-patch-day-0.7.0.zip` (add `.sha256`
    for the checksum file).
-2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.6.0.zip SHA256` (Windows)
-   or `sha256sum sf-patch-day-0.6.0.zip` (Linux). It must match the `.sha256` file.
-3. Unzip it. The zip holds one folder, `sf-patch-day-0.6.0\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
+2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.7.0.zip SHA256` (Windows)
+   or `sha256sum sf-patch-day-0.7.0.zip` (Linux). It must match the `.sha256` file.
+3. Unzip it. The zip holds one folder, `sf-patch-day-0.7.0\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
    `sf_patch_day\` inside. "The unzipped folder" below means that folder.
 4. Optional: unzip sf-pex-tools 0.2.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
 
@@ -53,7 +54,7 @@ python -I tests/test_scan.py
 ```
 
 It must end with `OK` (some tests say `skipped` when sf-pex-tools isn't installed; that's fine). Then
-`python -I sf-patch-day.py --version` prints `sf-patch-day 0.6.0`.
+`python -I sf-patch-day.py --version` prints `sf-patch-day 0.7.0`.
 
 ## 5. Common tasks
 
@@ -71,6 +72,7 @@ on every drive); on Linux, the usual Steam folders under the home folder.
 | Name the game folder | `python -I sf-patch-day.py dlls --game "<folder holding Starfield.exe>"` |
 | What is this program, is it signed, does it go online | `python -I sf-patch-day.py scan "<path to the .exe, .dll, .zip or folder>"` |
 | The same, as JSON | `python -I sf-patch-day.py scan --json "<path>"` |
+| What changed between two releases | `python -I sf-patch-day.py scan --compare "<old zip or folder>" "<new>"` (add `--json`) |
 | Check a Mod Organizer 2 mods folder | `python -I sf-patch-day.py dlls "%LOCALAPPDATA%\ModOrganizer\Starfield\mods"` |
 | Machine-readable report | add `--json` (dlls, drift check, creations) |
 | Start a mods file from a mod's plugin | `python -I sf-patch-day.py drift init "<MyMod.esm>" -o mods.json` |
@@ -116,7 +118,8 @@ is added.
   JSON, each SFSE plugin has `framework` (`"CommonLibSF"`, `"plain SFSE"` or `"can't tell"`), `framework_why`,
   `framework_evidence`, `uses_address_library` and `address_library_evidence`, and the report has `frameworks`
   (the three counts); README.md "Which framework a plugin uses" explains them. The framework never changes the
-  exit code. Also in the `dlls` JSON: per DLL `imports` and `risk`; per SFSE plugin `signature_scan_evidence`
+  exit code. Also in the `dlls` JSON: `skipped_dlls` (DLLs below the installed plugins folder, which SFSE doesn't
+  load), per DLL `imports`, `risk` and `whose_code` (`libraries`, `write_imports`, `file_names`, `dll_names`); per SFSE plugin `signature_scan_evidence`
   (`null` unless its version data says signature scans) and, for "can't tell" only, `framework_hints`; in the report
   `risk_counts` and `risk_dlls_read`. Risk evidence, the scan wording and the hints never change a verdict or exit
   code. An import shows what a DLL can call, not what it does, and "no pattern-scan signs" means no text signs were
@@ -127,14 +130,17 @@ is added.
   `counts`, `added`, `removed`, `updated` (each with `changes`), `result` and `exit`; `Timestamp` is never
   compared, because the game rewrites it when a save loads. Nothing else is written. Never rerun `snapshot --force` in place of `check` after
   an update: that replaces the baseline the check needs.
-- Exit codes: dlls 0 all work, 1 some need Address Library / may fail / need newer SFSE / SFSE missing, 2 some
-  locked, or a Game Pass install with an SFSE plugin checked (Game Pass with none checked gives 0), 3 can't read or
+- Exit codes: dlls 0 all work, 1 some need Address Library / may fail / need newer SFSE / SFSE missing, 2 SFSE
+  refuses some (locked, blocked by name, or damaged version data), or a Game Pass install with an SFSE plugin checked (Game Pass with none checked gives 0), 3 can't read or
   bad command. drift check 0 no change, 1 changed but unused, a name to check, a check skipped or a WARN about copies of a file,
   2 rebuild, 3 can't read or bad command. creations 0 no changes or a first copy saved, 1 changes, 3 can't check
   (catalog missing or broken, saved copy broken, or a refused `--saved`). init, snapshot and fingerprint: 0 done, 3
   problem. scan 0 every file read, 3 a file or path couldn't be read, or no `.exe` or `.dll` was found in
   what was given (its findings never change the exit code). The scan JSON has `files` (each with `file`, `size`, `sha256`, `what`, `built_with`, `signature`, `imports`, `risk`, `exports`,
-  `text`, `pyinstaller`, `network_signs`, `how_sure`, or `error`), `problems`, `summary` and `exit`.
+  `text`, `pyinstaller`, `network_signs`, `how_sure`, or `error`), `problems`, `summary` and `exit`. The
+  `scan --compare` JSON has `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each with `program`:
+  `link_time`, `signature`, `imports`, `findings`, `how_sure`, `problems`), `unchanged`, `summary`, `problems` and
+  `exit` (0 all read, 3 otherwise; differences don't change it).
 - Log: `--verbose` writes it to stderr; `--log <file>` writes it to a file. Off unless asked.
 
 ## 7. Limits
@@ -154,7 +160,8 @@ is added.
   plain-SFSE plugin with no SFSE source paths compiled in, gives "can't tell": report that as it is, never guess.
 - SFSE doesn't support the Game Pass version of Starfield; dlls says so on Game Pass installs. There, give
   `--game-version`: the Game Pass program file can't be read for its version.
-- `--log` and `-o` refuse plugin, archive and program names, folders, colon names and input files. A long-path
+- `--log`, `-o` and `creations --saved` refuse plugin, archive and program names, folders, colon names (on Windows)
+  and input files. A long-path
   prefix (`\\?\`) can slip past the game-folder write check. On Linux, folders that differ only in case
   are not both named (the first in name order is used).
 - drift sees only what the mods file lists. init reads the mod's scripts only with sf-pex-tools, and can't see

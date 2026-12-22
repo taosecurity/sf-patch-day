@@ -17,6 +17,10 @@ sf-patch-day runs on your own computer, offline. It collects no data and sends n
 
 - the DLLs, programs, zips, folders, mods files and baselines you name on the command line, and a PDB file with the same name
   next to a DLL (in the same folder or the same zip folder), when there is one;
+- for `scan --compare`, every file in both zips or folders, to compare them by SHA-256 (in memory; nothing is
+  unpacked to disk);
+- in a DLL, the debug record that holds its PDB path (only the file name is shown), and the file and DLL names
+  written in its text (shown without their folders);
 - the game folder: `Starfield.exe`'s and SFSE's version data, the folder names in the game folder, `Data` and
   `Data\SFSE` (to find the plugins folder in any spelling), the `Data\SFSE\Plugins` folder, the master plugins and
   archives your mods file names, and, for `fingerprint`, the masters of the plugin you name;

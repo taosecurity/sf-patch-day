@@ -16,12 +16,12 @@ For AI assistants: step-by-step instructions are in [AGENTS.md](AGENTS.md).
 
 ## Example
 
-This is a real run on a Steam install with 15 SFSE plugins (mod and author names changed, and the output
-shortened):
+This is a real run on a Steam install with 18 SFSE plugins (mod and author names, and the file names that would
+give them away, changed, and the output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls
-sf-patch-day 0.6.0 dlls
+sf-patch-day 0.7.0 dlls
 Game version: 1.16.244 (read from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Starfield.exe)
 SFSE: 0.2.21 for this game version found (sfse_1_16_244.dll)
 Address Library: versionlib-1-16-244-0.bin found (C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\SFSE\Plugins)
@@ -29,36 +29,44 @@ Address Library: versionlib-1-16-244-0.bin found (C:\Program Files (x86)\Steam\s
 MAY FAIL               NewModA.dll
     'NewModA' by AuthorA, plugin version 110; signature scans; no game structures
     framework: can't tell (no CommonLibSF or SFSE source signs); Address Library: no signs
-    framework hints: libraries spdlog, fmt, toml, Xbyak (CommonLibSF plugins use spdlog and fmt, but so do others)
+    framework hints: libraries spdlog, fmt, toml, Xbyak (CommonLibSF plugins use spdlog and fmt, but so do others); PDB name NewModA.pdb; RTTI families std 41, spdlog 93, toml 14, Hooks 4, Xbyak 4, fmt 2, MoreHooks 1, other 1
     risk evidence (not a verdict): runtime DLL loading (LoadLibraryExW, GetProcAddress) [the C runtime imports these itself]; code patching (VirtualProtect, FlushInstructionCache; text: Xbyak)
+    whose code (a hint, not proof): WriteFile may come from spdlog (found in this DLL; the plugin's own code can use the same imports)
+    file names in its text: %s_%llX_%s.bin, NewModA.ini, NewModA.log, NewModA-map.csv (it can write files: CreateFileW, WriteFile, CreateDirectoryW)
+    DLL names in its text: mscoree.dll (it can load DLLs: LoadLibraryExW, GetProcAddress)
     why: version independent by signature scans
     what to do: SFSE loads it; it works only if the code it searches for is unchanged. Test it, or check its page
 WORKS                  NewModB.dll
-    'NewModB' by AuthorB, plugin version 1.4.17; Address Library; 1.14.70+ structure layout
-    framework: CommonLibSF (11 CommonLibSF source paths, commonlib-shared, 17 RE type names); Address Library: yes (version data, versionlib file name, Address Library text)
-    risk evidence (not a verdict): network (ws2_32.dll: WSAGetLastError, htons, ntohl); process launch (CreateProcessA, CreateProcessW); runtime DLL loading (LoadLibraryA, LoadLibraryW, GetProcAddress); code patching (VirtualProtect, FlushInstructionCache; other processes: VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread)
+    'NewModB' by AuthorB, plugin version 1.4.22; Address Library; 1.14.70+ structure layout
+    framework: CommonLibSF (12 CommonLibSF source paths, commonlib-shared, 7 RE type names); Address Library: yes (version data, versionlib file name, Address Library text)
+    risk evidence (not a verdict): network (ws2_32.dll: ntohl, WSAGetLastError, htons); process launch (CreateProcessA, CreateProcessW); runtime DLL loading (LoadLibraryA, LoadLibraryW, GetProcAddress); code patching (VirtualProtect, FlushInstructionCache; other processes: VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread)
+    whose code (a hint, not proof): ntohl, WSAGetLastError, htons, CreateProcessA, CreateProcessW, LoadLibraryA, LoadLibraryW, GetProcAddress, VirtualProtect, FlushInstructionCache, VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread, CreateFileA, CreateFileW, std::_Fiopen may come from CommonLibSF; WriteFile, _fsopen, remove, rename, _mkdir may come from spdlog (found in this DLL; the plugin's own code can use the same imports)
+    file names in its text: Macros.json, ControlMap_Custom.txt, loadorder.txt, plugins.txt, Profile.json, {}-{}.bin, {}.log (it can write files: CreateFileA, CreateFileW, WriteFile, MoveFileExW, +7 more)
+    DLL names in its text: OtherModA.dll, OtherModB.dll, xinput1_3.dll, XINPUT1_4.dll, xinput9_1_0.dll (it can load DLLs: LoadLibraryA, LoadLibraryW, GetProcAddress)
     why: lists 1.16.244
+...
 WORKS                  NewModC.dll
-    'NewModC' by AuthorC, plugin version 21.7.0; fixed addresses; no structure promise
+    'NewModC' by AuthorC, plugin version 7.0.0; fixed addresses; no structure promise
     framework: plain SFSE (1 SFSE source path; no CommonLibSF signs); Address Library: no signs
-    risk evidence (not a verdict): runtime DLL loading (LoadLibraryA, GetProcAddress); code patching (VirtualProtect) [most SFSE plugins have this (SFSE's hooks need it)]
+    risk evidence (not a verdict): code patching (VirtualProtect) [most SFSE plugins have this (SFSE's hooks need it)]
     why: lists 1.16.244
 ...
 
-Frameworks: CommonLibSF 3, plain SFSE 7, can't tell 5
-Risk evidence: network 2, process launch 3, runtime DLL loading 8, code patching 15 (of 15 DLLs read)
-RESULT: some plugins wait for an update or need testing (may fail: 3, works: 12)
+Frameworks: CommonLibSF 5, plain SFSE 6, can't tell 7
+Risk evidence: network 2, process launch 3, runtime DLL loading 10, code patching 17 (of 18 DLLs read)
+RESULT: some plugins wait for an update or need testing (may fail: 3, works: 15)
 ```
 
 The first three lines are the base layer that every plugin needs: the game version, SFSE for that version, and the
 Address Library file for it. Then each plugin gets a verdict, a reason and, when there is something to do, what to
-do. Twelve plugins work, and three say they find the game's code by searching for it, so they need a quick test
+do. Fifteen plugins work, and three say they find the game's code by searching for it, so they need a quick test
 after an update. The last lines sum it up, and the exit code (1 here) says the same thing to scripts.
 
 Each plugin's `framework` line says what it was built with (see
 [Which framework a plugin uses](#which-framework-a-plugin-uses)); a plugin it can't place also gets a
 `framework hints` line. The `risk evidence` line lists what the DLL imports that could reach the network, start
-programs, load other DLLs or patch code: evidence to look at, not a verdict (see
+programs, load other DLLs or patch code, and the lines under it say which bundled library an import may come from
+and which file and DLL names the DLL holds: evidence to look at, not a verdict (see
 [What else `dlls` prints about each DLL](#what-else-dlls-prints-about-each-dll)).
 
 What it promises:
@@ -95,13 +103,13 @@ needs Python 3.11 or newer.
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the
    installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type
    `python --version`. It should print a version number.
-2. Download `sf-patch-day-0.6.0.zip` and its `.sha256` file from the
+2. Download `sf-patch-day-0.7.0.zip` and its `.sha256` file from the
    [releases page](https://github.com/taosecurity/sf-patch-day/releases) and unzip the zip anywhere. If you want
-   to check the download, run `certutil -hashfile sf-patch-day-0.6.0.zip SHA256` (on Linux,
-   `sha256sum sf-patch-day-0.6.0.zip`) and compare the result with the `.sha256` file.
-3. The zip holds one folder, `sf-patch-day-0.6.0`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
+   to check the download, run `certutil -hashfile sf-patch-day-0.7.0.zip SHA256` (on Linux,
+   `sha256sum sf-patch-day-0.7.0.zip`) and compare the result with the `.sha256` file.
+3. The zip holds one folder, `sf-patch-day-0.7.0`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
    Command Prompt window opens in that folder, ready for the commands in this README.
-4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.6.0`.
+4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.7.0`.
 
 `.\sf-patch-day.cmd` works in both Command Prompt and PowerShell. It only starts `python -I sf-patch-day.py` with the
 options you give it, so on Linux type `python3 -I sf-patch-day.py` instead. To check the install
@@ -159,10 +167,10 @@ Then it gives one verdict per DLL:
 | Verdict | What it means | What to do |
 |---|---|---|
 | WORKS | It lists this game version, or it's version independent and what it needs is present. | Nothing. |
-| NEEDS ADDRESS LIBRARY | It finds the game's code through Address Library, and the file for this version isn't installed. | Install the new Address Library file when it's released. |
+| NEEDS ADDRESS LIBRARY | It finds the game's code through Address Library (either format), and the file for this version isn't installed. This comes first even when SFSE would also refuse the plugin for its version list, and then the reason says so. | Install the new Address Library file when it's released, or turn the plugin off if the reason says the file won't be enough. |
 | MAY FAIL | Its version data says it finds the game's code by searching for byte patterns, so SFSE loads it on any version. | It works only if those patterns are unchanged (or, with no pattern-scan signs, if its fixed addresses still fit): test it, or check its page. |
 | NEEDS NEWER SFSE | It asks for a newer SFSE than the one installed. | Update SFSE. |
-| LOCKED | SFSE refuses it on this version. | Turn it off until its author releases an update. |
+| LOCKED | SFSE refuses it: it doesn't list this version and isn't version independent, SFSE blocks that plugin (or an old version of it) by name, or its version data is damaged (format 0, or no plugin name). | Turn it off until its author releases an update or a fixed build. |
 | NOT AN SFSE PLUGIN | No SFSE version data (an ASI plugin, a helper DLL, a proxy DLL, or SFSE itself). | Not judged. |
 | UNREADABLE | Damaged, or not a Windows DLL. | Download it again. |
 
@@ -174,29 +182,40 @@ author names changed, output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls --game-version 1.16.250
-sf-patch-day 0.6.0 dlls
+sf-patch-day 0.7.0 dlls
 Game version: 1.16.250 (given with --game-version)
 SFSE: NOT FOUND for this game version (sfse_1_16_250.dll is missing). Every SFSE plugin waits for an SFSE update from its authors.
 Address Library: versionlib-1-16-250-0.bin NOT FOUND in the folders checked (plugins that use it wait for its update)
 
-LOCKED                 MyMod.dll
-    'MyMod' by MyName, plugin version 2; Address Library; no structure promise
-    framework: can't tell (no CommonLibSF or SFSE source signs); Address Library: yes (version data, versionlib file name, Address Library text)
-    framework hints: its own Address Library reader text: "Address Library not found: ", "Unsupported Address Library file: "; its own game version check text: "Only game version 1.16.244 is supported; not patching"
-    risk evidence (not a verdict): code patching (VirtualProtect, FlushInstructionCache) [most SFSE plugins have this (SFSE's hooks need it)]
-    why: lists only 1.16.244 (it uses Address Library but makes no structure promise, so SFSE treats it as locked)
+LOCKED                 NewModC.dll
+    'NewModC' by AuthorC, plugin version 7.0.0; fixed addresses; no structure promise
+    framework: plain SFSE (1 SFSE source path; no CommonLibSF signs); Address Library: no signs
+    risk evidence (not a verdict): code patching (VirtualProtect) [most SFSE plugins have this (SFSE's hooks need it)]
+    why: lists only 1.16.244
     what to do: SFSE refuses it on this game version: turn it off until its author releases an update
+...
 NEEDS ADDRESS LIBRARY  NewModB.dll
-    'NewModB' by AuthorB, plugin version 1.4.17; Address Library; 1.14.70+ structure layout
-    framework: CommonLibSF (11 CommonLibSF source paths, commonlib-shared, 17 RE type names); Address Library: yes (version data, versionlib file name, Address Library text)
-    risk evidence (not a verdict): network (ws2_32.dll: WSAGetLastError, htons, ntohl); process launch (CreateProcessA, CreateProcessW); runtime DLL loading (LoadLibraryA, LoadLibraryW, GetProcAddress); code patching (VirtualProtect, FlushInstructionCache; other processes: VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread)
+    'NewModB' by AuthorB, plugin version 1.4.22; Address Library; 1.14.70+ structure layout
+    framework: CommonLibSF (12 CommonLibSF source paths, commonlib-shared, 7 RE type names); Address Library: yes (version data, versionlib file name, Address Library text)
+    risk evidence (not a verdict): network (ws2_32.dll: ntohl, WSAGetLastError, htons); process launch (CreateProcessA, CreateProcessW); runtime DLL loading (LoadLibraryA, LoadLibraryW, GetProcAddress); code patching (VirtualProtect, FlushInstructionCache; other processes: VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread)
+    whose code (a hint, not proof): ntohl, WSAGetLastError, htons, CreateProcessA, CreateProcessW, LoadLibraryA, LoadLibraryW, GetProcAddress, VirtualProtect, FlushInstructionCache, VirtualProtectEx, WriteProcessMemory, VirtualAllocEx, CreateRemoteThread, CreateFileA, CreateFileW, std::_Fiopen may come from CommonLibSF; WriteFile, _fsopen, remove, rename, _mkdir may come from spdlog (found in this DLL; the plugin's own code can use the same imports)
+    file names in its text: Macros.json, ControlMap_Custom.txt, loadorder.txt, plugins.txt, Profile.json, {}-{}.bin, {}.log (it can write files: CreateFileA, CreateFileW, WriteFile, MoveFileExW, +7 more)
+    DLL names in its text: OtherModA.dll, OtherModB.dll, xinput1_3.dll, XINPUT1_4.dll, xinput9_1_0.dll (it can load DLLs: LoadLibraryA, LoadLibraryW, GetProcAddress)
     why: uses Address Library; versionlib-1-16-250-0.bin was not found
     what to do: install the Address Library file for this game version when its author releases it
+NEEDS ADDRESS LIBRARY  MyMod.dll
+    'MyMod' by MyName, plugin version 2; Address Library; no structure promise
+    framework: can't tell (no CommonLibSF or SFSE source signs); Address Library: yes (version data, versionlib file name, Address Library text)
+    framework hints: its own Address Library reader text: "Address Library not found: ", "Unsupported Address Library file: "; its own game version check text: "Only game version 1.16.244 is supported; not patching"; PDB name MyMod.pdb; RTTI families std 30, other 1
+    risk evidence (not a verdict): code patching (VirtualProtect, FlushInstructionCache) [most SFSE plugins have this (SFSE's hooks need it)]
+    file names in its text: MyMod.log, versionlib-{}-{}-{}-0.bin (it can write files: CreateFileW, CreateDirectoryW, std::_Fiopen)
+    why: uses Address Library; versionlib-1-16-250-0.bin was not found. It also lists only 1.16.244, so SFSE will still refuse it once that file is there
+    what to do: turn it off until its author releases an update: the Address Library file alone won't be enough
 ...
 
-Frameworks: CommonLibSF 3, plain SFSE 7, can't tell 5
-Risk evidence: network 2, process launch 3, runtime DLL loading 8, code patching 15 (of 15 DLLs read)
-RESULT: some plugins are locked to other game versions (locked: 7, needs address library: 4, may fail: 4)
+Frameworks: CommonLibSF 5, plain SFSE 6, can't tell 7
+Risk evidence: network 2, process launch 3, runtime DLL loading 10, code patching 17 (of 18 DLLs read)
+RESULT: some plugins are locked to other game versions; SFSE for this game version is missing (locked: 7, needs address library: 7, may fail: 4)
 ```
 
 Options:
@@ -206,7 +225,9 @@ Options:
 - `--json`: print the report as JSON.
 - `--verbose`, `--log <file>`: write a troubleshooting log (see [Logs](#logs)).
 
-Paths can be DLLs, zips or folders. Folders are searched, including any zips inside them.
+Paths can be DLLs, zips or folders. A folder you name is searched, including its subfolders and any zips inside them.
+The installed plugins folder (when you give no path) is read at its top level only, because SFSE loads only the DLLs
+directly in it; a `NOTE` line names each DLL skipped further down, and `--json` lists them as `skipped_dlls`.
 
 ### Which framework a plugin uses
 
@@ -215,7 +236,7 @@ Most SFSE plugins are built in one of two ways: on **CommonLibSF**, a large C++ 
 bytes (it never loads or runs the DLL) and prints a `framework` line:
 
 ```
-    framework: CommonLibSF (11 CommonLibSF source paths, commonlib-shared, 17 RE type names); Address Library: yes (version data, versionlib file name, Address Library text)
+    framework: CommonLibSF (12 CommonLibSF source paths, commonlib-shared, 7 RE type names); Address Library: yes (version data, versionlib file name, Address Library text)
     framework: plain SFSE (1 SFSE source path; no CommonLibSF signs); Address Library: no signs
     framework: can't tell (no CommonLibSF or SFSE source signs); Address Library: no signs
 ```
@@ -293,18 +314,33 @@ loads it, but it may use fixed addresses that changed on this version. Test it, 
 "No pattern-scan signs" means no text signs were found. It is not proof: a scanner that stores its patterns as byte arrays, or as
 pattern text inside a longer string, leaves none. The verdict is still SFSE's rule and is not changed.
 
+**Whose code.** A DLL often has libraries built into it, and their imports aren't the plugin's own choice. When the
+DLL holds text from Dear ImGui, CommonLibSF or spdlog, a `whose code` line names the risk imports and file-writing
+imports that library is known to use. It is a hint, not proof: the plugin's own code can use the same imports. Two
+more lines list the file and DLL names found as text in the DLL, without their folders, beside what it can write or
+load. Each of the three lines shows only when it has something to say, as in the [Example](#example). `scan` doesn't
+show them.
+
 **Framework hints.** For a DLL whose framework is "can't tell", a `framework hints` line lists what could still place
 it: well-known libraries named in its type information (`spdlog`, `fmt`, `toml`, `DKUtil` and a few more), SFSE's own
-plugin API types (`SFSETaskInterface` and the other four), and quoted text from its own Address Library reader or game
-version check (cut to 80 characters, with unusual characters shown as `\xNN`). A library name is a hint, not proof of
-a framework: other plugins use `spdlog` and `fmt` too. The `Frameworks:` counts stay as they are. With nothing found,
-the line reads `framework hints: none (a stripped or packed DLL leaves none)`.
+plugin API types (`SFSETaskInterface` and the other four), quoted text from its own Address Library reader or game
+version check (cut to 80 characters, with unusual characters shown as `\xNN`), the file name of its PDB (the name
+`SFSEPlugin.pdb` is noted as a plain SFSE plugin template's), and how many type names each outermost namespace has
+(`RTTI families`, up to 8 named), or `no RTTI`. A library name or a PDB name is a hint, not proof of a framework:
+other plugins use `spdlog` and `fmt` too. The `Frameworks:` counts stay as they are. Two real examples:
+
+```
+    framework hints: libraries spdlog, fmt, toml, Xbyak (CommonLibSF plugins use spdlog and fmt, but so do others); PDB name NewModA.pdb; RTTI families std 41, spdlog 93, toml 14, Hooks 4, Xbyak 4, fmt 2, MoreHooks 1, other 1
+    framework hints: its own Address Library reader text: "Address Library not found: ", "Unsupported Address Library file: "; its own game version check text: "Only game version 1.16.244 is supported; not patching"; PDB name MyMod.pdb; RTTI families std 30, other 1
+```
 
 With `--json`, each readable DLL also gets `imports` (`dlls`, `count`, `delayed`, `problem`) and `risk` (`network`,
 `process_launch`, `dll_loading` and `code_patching`, each with its `imports` and `note`; `network` also has `dlls` and
-`unlisted`, the count of other functions per networking DLL, and `code_patching` has `other_process` and `text`); each SFSE plugin gets
+`unlisted`, the count of other functions per networking DLL, and `code_patching` has `other_process` and `text`) and
+`whose_code` (`libraries`, each with its `name` and `imports`; `write_imports`; `file_names`; `dll_names`); each SFSE plugin gets
 `signature_scan_evidence` (`null` unless its version data claims signature scans, `[]` when it does but nothing was
-found); a "can't tell" plugin also gets `framework_hints`. The report gets `risk_counts` (the four counts) and
+found); a "can't tell" plugin also gets `framework_hints` (`libraries`, `sfse_api_types`, `address_library_text`,
+`version_check_text`, `pdb_name`, `rtti_families` and `rtti_other`). The report gets `risk_counts` (the four counts) and
 `risk_dlls_read`.
 
 The text report never shows a control character from a DLL: in any text taken from a DLL, a zip member name or a file name, an escape code, a newline or an invisible direction mark is shown as `\xNN` (or `\uNNNN`, or `\UNNNNNNNN` above U+FFFF), so a hostile DLL can't rewrite your terminal or fake a report line. The troubleshooting log (`--verbose`, `--log`) and the `RESULT: CANNOT CHECK` line of a run that stops escape their text the same way. The invisible format characters are escaped too, so a name that uses a zero-width joiner (U+200D) or a soft hyphen (U+00AD) shows it as `\u200d` or `\xad`. Other text prints as it is.
@@ -608,6 +644,43 @@ Options: `--json` prints the report as JSON (each file's `what`, `built_with`, `
 instead of the first 15; `--list-bundle` lists a PyInstaller program's contents. Exit 0 when every file was read,
 3 when a file or path couldn't be read (the others are still reported).
 
+### What changed between two releases
+
+`scan --compare <old> <new>` takes two zips or two folders (or one of each), such as a tool's last release and its new
+one. It lists the files added, removed and changed by SHA-256. For each changed program it lists the imports added and
+removed, the link time, the signature, the findings that changed and `how sure`. A real run on two releases of one of
+our tools, with the names changed and the output shortened:
+
+```
+> .\sf-patch-day.cmd scan --compare SomeTool-1.0.0.zip SomeTool-1.0.1.zip
+sf-patch-day 0.7.0 scan --compare
+Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
+old: SomeTool-1.0.0.zip
+new: SomeTool-1.0.1.zip
+each side keeps everything in one folder (SomeTool-1.0.0 and SomeTool-1.0.1): names are compared inside it
+...
+CHANGED  README.md (262,780 -> 263,110 bytes)
+  SHA-256 old 0aa5f7f060b1652958b945ba65e518e82acdced607916234e18307d4745df18b
+  SHA-256 new 10571aa04af43e4d3916d7f8e93655b06b724c7aef292189c03fe030b9abfa76
+CHANGED  SomeTool.exe (51,673,497 -> 51,673,739 bytes)
+  SHA-256 old fb0584bf2d81619716229150c58aaeb08d47c0e763da15a4cee0a6f8905cbf4a
+  SHA-256 new 90ac5c8e4f50bf4347083e26f8529e658ac8ee55b46ebeb3c393eabb12f44e2a
+  link time: 2026-11-19 23:28:00 UTC in both
+  signature: unsigned; signer the same
+  imports: the same
+  findings: the same
+  how sure: .NET single-file app: the .NET code bundled inside wasn't read (a self-contained app also carries all of .NET, network parts included), so its network use can't be seen here; it loads DLLs at run time, so it can reach functions that aren't in its imports; static signs show what it could do, not what it does
+
+RESULT: COMPARED: 0 added, 0 removed, 5 changed, 5 unchanged (evidence only, not a verdict)
+```
+
+When each side keeps all its files in one folder and the two folder names differ (release folders named by version),
+names are compared inside them, and the report says so. Added programs aren't looked into: run `scan` on them. `--json`
+gives `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each with `program`: `link_time`, `signature`,
+`imports`, `findings`, `how_sure` and `problems`), `unchanged`, `summary`, `problems` and `exit`. Exit 0 when every file
+was read, 3 otherwise, or when there was nothing to compare; differences don't change the exit code. A large program
+takes a while (about a minute to compare two releases of a 51 MB one).
+
 ## Where things are: Steam, Game Pass, MO2 and Vortex
 
 Without `--game` or `--data`, sf-patch-day looks for the game in this order:
@@ -634,13 +707,13 @@ folders and shows them only to programs it starts:
 | Code | dlls | drift check |
 |---|---|---|
 | 0 | Every plugin checked works. | No change. |
-| 1 | Some plugins need Address Library, may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped; or a WARN about copies of a file. |
-| 2 | At least one plugin is locked to other game versions, or the install is Game Pass and an SFSE plugin was checked (SFSE doesn't run there; with no plugin checked, Game Pass alone gives 0). | Rebuild: something your mod uses changed. |
+| 1 | Some plugins need Address Library (even if SFSE would then refuse them too), may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped; or a WARN about copies of a file. |
+| 2 | SFSE refuses at least one plugin (LOCKED), or the install is Game Pass and an SFSE plugin was checked (SFSE doesn't run there; with no plugin checked, Game Pass alone gives 0). | Rebuild: something your mod uses changed. |
 | 3 | A file couldn't be read, or the command was wrong. | A file couldn't be read, or the command was wrong. |
 
 `creations` returns 0 when nothing changed or it saved a first copy, 1 when Creations were added, removed or
 updated, and 3 when it can't check. `drift init`, `drift snapshot` and `fingerprint` return 0 on success and 3 on a
-problem. `scan` returns 0 when every file was read and 3 when one couldn't be; its findings never change the exit code. Scripts should rely on the exit code. The rest of this section is for people who read the output from a
+problem. `scan` returns 0 when every file was read and 3 when one couldn't be; its findings, and the differences `--compare` finds, never change the exit code. Scripts should rely on the exit code. The rest of this section is for people who read the output from a
 script:
 
 - The text reports of `dlls`, `drift check` and `creations`, and every failed run, end with a `RESULT:` line.
@@ -674,8 +747,9 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
 - `scan` shows what a program could do, not what it does. A packed program, or one that loads code at run time, can hide more than its imports and text show. It reads a PyInstaller app's scripts as text and doesn't decompile them, and it doesn't look inside installers or .NET single-file bundles.
 - `scan` checks only embedded signatures, and only on Windows. Windows' own files, signed through catalogs, show as not signed.
 - It doesn't download updates, and it doesn't turn plugins off for you.
-- `--log` and `-o` refuse a path that names a plugin, archive or program file, a folder, a name with a colon, or one of
-  the input files. Give a new `.txt`, `.log` or `.json` name instead.
+- `--log`, `-o` and `creations --saved` refuse a path that names a plugin, archive or program file, a folder, a name
+  with a colon (on Windows), or one of the input files; `--log` also refuses the other file the run writes. Give a new
+  `.txt`, `.log` or `.json` name instead.
 - A Windows long-path prefix (`\\?\`) is not treated as the same folder as the plain spelling, so the check that
   stops a write into the game folder can miss it.
 - On Linux, when two folders differ only in letter case (`Data/SFSE/Plugins` and `Data/sfse/Plugins`),
