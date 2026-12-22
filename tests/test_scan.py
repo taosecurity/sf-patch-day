@@ -662,6 +662,17 @@ class TestCompare(Temp):
         self.assertNotIn("NOTE: old: bundled files", text)
         self.assertIn("NOTE: old: stopped at the decompression limit: not everything bundled was read", text)
 
+    def test_look_alike_certificate_is_said(self):
+        shop = ("Small Shop", "Small Shop", "Real CA", b"\x05")
+        twin = ("Big Famous Corp", "Big Famous Corp", "Real CA", b"\x05")
+        exe, blob = mk.pe_file(), mk.signature_blob(*shop, extra_certs=[twin])
+        a = self.zip("a.zip", {"t.exe": mk.signed_pe(exe, mk.signature_blob(*shop))})
+        b = self.zip("b.zip", {"t.exe": mk.signed_pe(exe, blob)})
+        code, text = run("scan", "--compare", a, b)
+        self.assertIn("signature: signed, Small Shop (not confirmed), not checked -> signed, no name shown: more than "
+                      "one certificate in it claims to be the signer's (a sign the signature was tampered with), not "
+                      "checked", text)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

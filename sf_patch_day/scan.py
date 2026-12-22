@@ -225,6 +225,8 @@ def signature(p, data, item):
 
 
 NOTE_PATCH = "common in programs: changing the protection of its own memory"
+LOOK_ALIKE = ("no name shown: more than one certificate in it claims to be the signer's (a sign the signature was "
+              "tampered with)")
 
 
 def _matches(rx, data, ranges):
@@ -608,6 +610,8 @@ def _when(stamp):
 def _signature_words(s):
     if not s["embedded"]:
         return "unsigned"
+    if s["ambiguous"] and not s["signer_confirmed"]:
+        return f"signed, {LOOK_ALIKE}, {s['status']}"
     name = s["signer"] or "no signer name"
     return f"signed, {name}{'' if s['signer_confirmed'] else ' (not confirmed)'}, {s['status']}"
 
@@ -696,8 +700,7 @@ def text_report(rep, show_strings=False, list_bundle=False):
             if s["signer_confirmed"]:  # the name Windows read from the certificate it checked
                 who = f"by {s['signer']}{org}, issued by {s['issuer'] or 'unknown'}"
             elif s.get("ambiguous"):
-                who = ("no name shown: more than one certificate in it claims to be the signer's (a sign the "
-                       "signature was tampered with)")
+                who = LOOK_ALIKE
             elif not s["signer"]:
                 who = "signer's name can't be read"
             else:  # Windows didn't accept it, or didn't check it: the name is only what the file says
