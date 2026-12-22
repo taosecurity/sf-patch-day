@@ -1,5 +1,32 @@
 # sf-patch-day: audits
 
+## Release review of 0.9.0 (2026-12-22)
+
+Range v0.8.1..bc941af (public repo): more output names are refused, `scan` is faster and says more about a PyInstaller program's bundled files, `drift` names mods file keys it doesn't know, and `dlls` says LOCKED before a missing Address Library file. Six rounds of `/code-review high`, with minor findings and ones older than the change included, and one of `/security-review`; the last round of each was clean on bc941af. The code review rounds had 55 findings in all, some of them repeats, and 14 were blocking.
+
+- Before the reviews, a bug hunt found no blocking problem. It fixed two messages, in 59368aa: one for an empty mods file that didn't mention replaced scripts, and the refusal of an output name, which didn't say "script".
+- Code review round 1, on 59368aa: 5 findings, 1 blocking, fixed in 7f10e5e. The README and the CHANGELOG promised a check of every bundled file, but `scan` checks only the ones it reads.
+- Code review round 2, on 7f10e5e: 13 findings, 4 blocking, fixed in 36d3b44. `drift` passed over a list at the top level of the mods file, and read only the last of two equal keys. The `how sure` line of `scan` said that bundled modules weren't read, although they were. A CHANGELOG line was wrong about older versions.
+- Code review round 3, on 36d3b44: 7 findings, 1 blocking, fixed in 0274d8b. `scan` said "network signs: none found" for a PyInstaller program whose addresses are in its bundled packages.
+- Code review round 4, on 71e4ea9: 10 findings, 4 blocking, fixed in f8deddd. Plain words such as "requests" in a text counted as network names; an app's own module with the name of one that Python removed wasn't searched; `PRIVACY.md` didn't name the Creations catalog and its saved copy; and `scan --help` said that only the app's scripts are searched.
+- Code review round 5, on f8deddd: 10 findings, 4 blocking, fixed in 74103da and bc941af. License links and PyInstaller's own splash screen module counted as network signs; the `how sure` line didn't say that Python code outside the module archive isn't searched; and `PRIVACY.md` didn't give the Linux folder of the saved catalog.
+- Each code fix has a test that fails without it.
+- Code review round 6, on bc941af: clean, 0 blocking of 10 findings.
+- Security review round 1, on bc941af: clean, nothing of high or medium severity, 4 low notes (below). It was done by reading the code. It checked that nothing from a scanned file is run or loaded as code, that no text from a scanned file, a mods file or a baseline can choose where a file is written, that such text is escaped before it is printed, that nothing connects to a network, and that only the release job of the GitHub workflow can write.
+- Low notes from the security review, left unfixed. Each needs a program made to hide something, and such a program had other easy ways to hide it from 0.8.1:
+  - `dlls` no longer lists the DLL names in a plugin's text when `GetProcAddress` is its only loading import. A plugin can use that function to get at one that loads DLLs. The "risk evidence" line still names `GetProcAddress`, and the JSON has the names.
+  - `scan` can miss `socket`, `requests` or `websocket` in Python code that a program holds as text in an unusual form, such as `import os,socket`.
+  - A string table made for the purpose can split a web address into two parts that `scan` doesn't find.
+  - An app's own module named `pyi_splash` is taken for PyInstaller's and isn't searched. The same was already true of a module with the name of one of Python's own.
+- Left unfixed because they don't block:
+  - `scan`: "network signs: none found" doesn't repeat that some of a program's bundled code couldn't be read. The lines above it and the `how sure` line say so.
+  - `scan`: an app's entry script whose name starts with `pyi_` isn't searched, and a UTF-16 host name or IP address right after certain plain text can lose its first character, as in 0.8.1.
+  - `drift`: the refusal of a key written twice names the key, but not the master it is under. A comment key in a master or record entry gives a `WARN` and exit 1.
+  - Output names: some endings that Windows can run or open, such as `.vbe`, `.jar`, `.lnk` and `.reg`, are still accepted.
+- Not tested on a real PyInstaller program: the fixes for bundled files were tested on made-up ones, some of them filled with real Python modules.
+- Review receipts: written for every round, kept outside the repo.
+- After the reviewed commit only docs changed: the CHANGELOG date and this section.
+
 ## Release review of 0.8.1 (2026-12-22)
 
 Range v0.8.0..c42e50e (public repo): `drift check` names what it didn't compare, `scan` finds UTF-16 host names and addresses, and an `.exe` name is refused as an output. Two rounds of `/code-review high` and one of `/security-review`; the last round of each was clean on c42e50e.
