@@ -40,7 +40,7 @@ sf-patch-day runs on your own computer, offline. It collects no data and sends n
 - `creations` writes a copy of the Creations catalog on its first run and with `--save`: to
   `%LOCALAPPDATA%\sf-patch-day\ContentCatalog-saved.txt` (on Linux, `$XDG_STATE_HOME/sf-patch-day`, by
   default `~/.local/state/sf-patch-day`), or to the file you name with `--saved`. It makes that folder when it isn't there.
-- `--log <file>` writes a troubleshooting log to that file.
+- `--log <file>` writes a troubleshooting log to that file. It isn't checked against the game folder.
 
 Nothing else.
 

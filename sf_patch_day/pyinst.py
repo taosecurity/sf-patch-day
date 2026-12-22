@@ -218,7 +218,8 @@ class _M:
 
 
 def read_pyz(blob):
-    """[(module name, offset, size)] from a PYZ archive's bytes (PyInstaller 4 to 6)."""
+    """([(module name, offset, size)], the number of list entries left out because they aren't in the form that
+    PyInstaller 4 to 6 write, such as the byte string names of Python 2) from a PYZ archive's bytes."""
     if blob[:4] != b"PYZ\0" or len(blob) < 12:
         raise BundleError("not a PYZ archive")
     tocpos = struct.unpack_from("!i", blob, 8)[0]
@@ -235,7 +236,7 @@ def read_pyz(blob):
         name, info = item
         if isinstance(info, (tuple, list)) and len(info) == 3 and all(isinstance(x, int) for x in info):
             out.append((name[:MAX_NAME], info[1], info[2]))
-    return out
+    return out, len(items) - len(out)
 
 
 # ---- the summary ---------------------------------------------------------------------------------------------
@@ -245,7 +246,8 @@ REMOVED_STDLIB = {name: minor for minor, names in {
     8: "macpath", 9: "dummy_threading _dummy_thread", 10: "parser symbol formatter _bootlocale", 11: "binhex",
     12: "distutils asyncore asynchat imp smtpd",
     13: "aifc audioop cgi cgitb chunk crypt imghdr mailcap msilib nis nntplib ossaudiodev pipes sndhdr spwd sunau "
-        "telnetlib uu xdrlib lib2to3"}.items() for name in names.split()}
+        "telnetlib uu xdrlib lib2to3",
+    14: "_compression", 15: "sre_compile sre_constants sre_parse"}.items() for name in names.split()}
 # Modules that Python added after 3.8, by the first 3.x version that has them (from each version's
 # stdlib_module_names). In a bundle of an older version, a module with such a name is the app's or a library's, and in
 # a newer one it's Python's own, whatever Python runs the scan.
@@ -254,7 +256,8 @@ ADDED_STDLIB = {name: minor for minor, names in {
     12: "_pydatetime _pylong _sha2 _wmi",
     13: "_android_support _apple_support _colorize _interpchannels _interpqueues _interpreters _ios_support "
         "_opcode_metadata _pyrepl _suggestions _sysconfig",
-    14: "annotationlib compression _ast_unparse _hmac _py_warnings _remote_debugging _types _zstd"}.items()
+    14: "annotationlib compression _ast_unparse _hmac _py_warnings _remote_debugging _types _zstd",
+    15: "_math_integer profiling"}.items()
     for name in names.split()}
 # The scanning Python's own list, plus PyInstaller's own modules.
 STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | {
@@ -326,7 +329,10 @@ def summarize(data, cookie):
         blob, problem = _entry_bytes(data, start, cookie, e, budget)
         if blob is not None:
             try:
-                modules = read_pyz(blob)
+                modules, left_out = read_pyz(blob)
+                if left_out:
+                    out["unreadable"].append(f"{e[1]} ({left_out} of its modules: the list isn't in the form that "
+                                             f"PyInstaller 4 to 6 write)")
             except BundleError as err:
                 blob, problem = None, problem or err
         if problem:

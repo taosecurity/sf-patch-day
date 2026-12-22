@@ -71,7 +71,8 @@ and which file and DLL names the DLL holds: evidence to look at, not a verdict (
 
 What it promises:
 
-- It only reads. It never changes anything in the game folder, and it refuses to write its own files there.
+- It only reads. It never changes the game's or a mod's files, and it refuses to write its baselines, mods files and
+  saved copies in the game folder. `--log` isn't checked for that: give it a file in your own folder.
 - It never connects to the internet.
 - It works with Steam and Game Pass installs, and with mods managed by Mod Organizer 2 or Vortex.
 - It runs on Windows and Linux (Proton installs too), with Python 3.11 or newer and nothing else.
@@ -737,8 +738,9 @@ What each line means:
   or check that they are whole. That includes Python code that a program keeps in files outside the module archive.
 - **network signs:** a one-line summary. "web addresses only" usually means a home page or help link. "network signs
   in other bundled Python packages" can come from a library or from the app's own code: the PyInstaller lines name the
-  packages. "none found in what could be read" means a PyInstaller program couldn't be read, or only in part.
-  "web addresses only in what could be read" says the same, also about a .NET single-file app, whose bundled code isn't read.
+  packages. "none found in what could be read" and "web addresses only in what could be read" mean that a part of the
+  program wasn't read: it is packed, an installer or a self-extracting archive, a .NET single-file app, or a
+  PyInstaller program or import table that couldn't be read in full. `how sure` says which.
 - **how sure:** what limits the evidence, such as a packed file, a .NET program, or bundled Python code that
   couldn't be read.
 
@@ -872,7 +874,8 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
   that has no ending. They refuse any other ending, a folder, a name with a colon (on Windows), and one of the input
   files; `--log` also refuses the other file the run writes, and with `scan --compare` any place inside a folder being
   compared.
-- In a PyInstaller program built from Python 2, `scan` can miss the network names `requests`, `socket` and `websocket`.
+- In a PyInstaller program built from Python 2, `scan` can miss the network names `requests`, `socket` and `websocket`,
+  and it can't read modules whose names are stored in Python 2's way. The report counts those.
 - A Windows long-path prefix (`\\?\`) is not treated as the same folder as the plain spelling, so the check that
   stops a write into the game folder can miss it.
 - On Linux, when two folders differ only in letter case (`Data/SFSE/Plugins` and `Data/sfse/Plugins`),

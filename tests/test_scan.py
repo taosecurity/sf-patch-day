@@ -212,7 +212,7 @@ class TestPyInstaller(unittest.TestCase):
         toc = (b"{" + b"\xfa\x04mod1" + b")\x03i\x00\x00\x00\x00i\x11\x00\x00\x00i\x01\x00\x00\x00" +
                b"z\x04mod2" + b")\x03i\x00\x00\x00\x00i\x11\x00\x00\x00r\x00\x00\x00\x00" + b"0")
         # 'r 0' refers to the first flagged item, the string "mod1", which isn't an int: that entry is skipped
-        self.assertEqual(pyinst.read_pyz(mk.pyz([], toc_override=toc)), [("mod1", 17, 1)])
+        self.assertEqual(pyinst.read_pyz(mk.pyz([], toc_override=toc)), ([("mod1", 17, 1)], 1))
 
 
 class TestScanReport(Temp):
@@ -1276,6 +1276,41 @@ class TestBundleWords(Temp):
                     s = pyinst.summarize(data, pyinst.find(data))
                 want = ({name: 1}, 1) if others else ({}, 0)
                 self.assertEqual((s["other_packages"], len(s["code_signs"])), want, (pyver, name))
+
+    def test_network_line_of_programs_whose_contents_are_not_read(self):
+        web = b"\0https://github.com/someone/sometool\0"
+        none, only = "  network signs: none found in what could be read\n", "  network signs: web addresses only in what "
+        noise = random.Random(1).randbytes(16384)
+        for name, make in (("UPX", lambda x: mk.set_section(mk.pe_file(extra=x), name=b"UPX0")),
+                           ("packed", lambda x: mk.set_section(mk.pe_file(extra=x + noise), name=b".text", flags=0x60000020)),
+                           ("Inno Setup", lambda x: mk.pe_file(extra=x + b"Inno Setup Setup Data (6.2.0)\0")),
+                           ("NSIS", lambda x: mk.pe_file(extra=x) + b"NullsoftInst"),
+                           ("7-Zip", lambda x: mk.pe_file(extra=x) + b"7z\xbc\xaf\x27\x1c"),
+                           ("zip", lambda x: mk.pe_file(extra=x) + b"PK\x03\x04"),
+                           ("import table", lambda x: mk.pe_file(extra=x, imports=[(mk.BAD_IMPORT, [], False)]))):
+            self.assertIn(none, run("scan", self.put("t.exe", make(b"\0plain text\0")))[1], name)
+            self.assertIn(only, run("scan", self.put("t.exe", make(web)))[1], name)
+
+    def test_modules_with_python_2_names_are_counted(self):
+        def names(kind):
+            return b"[\x01\0\0\0" + b"(\x02\0\0\0" + kind + struct.pack("<i", 10) + b"mytool.sub" + (
+                b"(\x03\0\0\0" + b"".join(b"i" + struct.pack("<i", v) for v in (0, 17, 1)))
+        text = run("scan", self.put("t.exe", bundle(toc=names(b"s"), pyver=27)))[1]
+        self.assertIn("couldn't be read (1): PYZ.pyz (1 of its modules: the list isn't in the form that PyInstaller "
+                      "4 to 6 write)", text)
+        self.assertIn("  network signs: none found in what could be read\n", text)
+        self.assertIn("but not all of them could be read", text)
+        self.assertNotIn("(1 of its modules", run("scan", self.put("t.exe", bundle(toc=names(b"t"), pyver=27)))[1])
+
+    def test_modules_a_newer_python_removed(self):
+        removed = {"_compression", "sre_parse"}
+        for own in (pyinst.STDLIB | removed, pyinst.STDLIB - removed):
+            for pyver, name, others in ((313, "_compression", False), (314, "_compression", True),
+                                        (314, "sre_parse", False), (315, "sre_parse", True)):
+                data = bundle(modules=[(name, b"x")], pyver=pyver)
+                with mock.patch.object(pyinst, "STDLIB", own):
+                    s = pyinst.summarize(data, pyinst.find(data))
+                self.assertEqual(s["other_packages"], {name: 1} if others else {}, (pyver, name))
 
 
 if __name__ == "__main__":

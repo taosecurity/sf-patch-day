@@ -4,7 +4,7 @@
 
 ### Changed
 
-- `--log`, `-o` and `creations --saved` now take only a name that ends in `.txt`, `.log`, `.json`, `.md` or `.csv`, or that has no ending. Any other ending is refused (exit 3) and the file is left alone. 0.9.0 refused a list of plugin, archive, script and program endings and took the rest, so it replaced a game save (`.sfs`) or a backup (`.bak`) without complaint. If a script of yours writes to another ending, give it one of these.
+- `--log`, `-o` and `creations --saved` now take only a name that ends in `.txt`, `.log`, `.json`, `.md` or `.csv`, or that has no ending. Any other ending is refused (exit 3) and the file is left alone. 0.9.0 refused a list of plugin, archive, script and program endings and took the rest, so it replaced a game save (`.sfs`) or a backup (`.bak`) without complaint. If a script of yours writes to another ending, give it one of these. If you keep a saved copy for `creations --saved` under another ending, such as `catalog.bak`, rename it to end in `.txt`.
 - The docs and the "not found" message name sf-pex-tools 0.5.1. Version 0.1.0 and newer still work.
 
 ### Example
@@ -22,13 +22,15 @@ Made-up files. The mods file called `TM_Glob` a `MISC` record when the snapshot 
 ### Fixes
 
 - `drift check` said only "not found now or in the baseline (check the Editor ID)" about a listed record that the snapshot hadn't found and that the master didn't have now, so it could end in "no rebuild needed". It is a `SKIP` now, which says that an update may have removed the record. 0.9.0 has this bug.
+- `creations --log` could replace the game's own `ContentCatalog.txt` when `--catalog` wasn't given. It refuses that file now. 0.9.0 has this bug.
 - The mods file schema (`examples/mods.schema.json`) allowed unknown keys in a master or a record entry, which the tool warns about. It refuses them now. 0.9.0 has this.
 - The refusal of a key written twice in the mods file didn't say which master it was in. 0.9.0 has this.
 - `dlls` didn't list the DLL names in a plugin's text when `GetProcAddress` was its only loading import. It does now, and says that the plugin can find functions by name, not that it can load DLLs. 0.9.0 has this bug.
-- `scan` said "network signs: none found" for a PyInstaller program that it couldn't read, or could read only in part. It now says "none found in what could be read". 0.9.0 has this bug.
-- `scan` said "web addresses only (...; nothing else points to network use)" for such a program, and for a .NET single-file app, whose bundled code it doesn't read. It now says "web addresses only in what could be read". 0.9.0 has this bug.
+- `scan` said "network signs: none found" for a program of which it read only a part: a packed one, an installer, a self-extracting archive, or a PyInstaller program or import table that it couldn't read in full. It now says "none found in what could be read". 0.9.0 has this bug.
+- `scan` said "web addresses only (...; nothing else points to network use)" for such a program, and for a .NET single-file app. It now says "web addresses only in what could be read". 0.9.0 has this bug.
+- `scan` left out the modules of a PyInstaller program built from Python 2 without a word, and could say that it found no network signs. It now counts the modules that it couldn't read. 0.9.0 has this bug.
 - `scan` didn't search an app's own script whose name starts with `pyi_`, because it took it for PyInstaller's. 0.9.0 has this bug.
-- `scan` told the modules that Python added by the version of Python that ran `scan`, not the program's, so the same program could list other packages. 0.9.0 has this bug.
+- `scan` told some modules that Python added or removed (`compression` and `_compression` in 3.14) by the version of Python that ran `scan`, not the program's, so the same program could list other packages. 0.9.0 has this bug.
 - `scan --compare` showed a `how sure` note that was true of one release only without saying which. It now starts with `old:` or `new:`. 0.9.0 has this.
 - `scan --compare` didn't compare names inside a release's top folder when that release spelled the folder in two letter cases (`MyMod/` and `mymod/`), so its files were listed as added and removed. 0.9.0 has this bug.
 - `scan --compare` listed a packed program as changed in how it was made when only the measured figure differed. 0.9.0 has this bug.

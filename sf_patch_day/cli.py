@@ -237,6 +237,8 @@ def check_output(args):
     first."""
     ins = [getattr(args, n) for n in INPUT_OPTIONS if isinstance(getattr(args, n, None), str)]
     ins += [p for p in (getattr(args, "paths", None) or []) if isinstance(p, str)]
+    if getattr(args, "cmd", None) == "creations" and not args.catalog:
+        ins += paths.candidate_catalogs()  # the game's catalog, which the run finds by itself
     written = [("--log", getattr(args, "log", None)), ("-o/--out", getattr(args, "out", None))]
     if getattr(args, "cmd", None) == "creations":
         written.append(("--saved", args.saved))
@@ -244,11 +246,14 @@ def check_output(args):
         if not path:
             continue
         name = os.path.basename(os.path.abspath(path))  # the file Windows would open: "tool.exe\." is tool.exe
-        why = None
+        why, fix = None, f"give {label} a new file name in your own folder (for example report.txt)"
         if os.path.isdir(path):
             why = "is a folder, not a file"
         elif os.path.splitext(name.rstrip(". "))[1].lower() not in ("",) + OUTPUT_ENDINGS:
             why = f"doesn't end in {OUTPUT_NAMES} (a name with no ending is fine too)"
+            if label == "--saved" and os.path.exists(path):
+                fix = ("if it's your saved copy, rename it so that it ends in .txt, and give --saved that name (with a "
+                       "new file name, the run would only save a first copy)")
         elif os.name == "nt" and ":" in os.path.splitdrive(path)[1]:
             why = "has a colon in the file name (Windows would write to a hidden stream)"
         elif getattr(args, "compare", False) and any(os.path.isdir(p) and inside(path, p) for p in args.paths):
@@ -263,8 +268,8 @@ def check_output(args):
                     why = f"is the same file as the input {log.show(os.path.basename(i))}"
                     break
         if why:
-            raise drift.DriftError(f"{label} {log.show(path)} {why}. Fix: give {label} a new file name in your own "
-                                   f"folder (for example report.txt); nothing was written.")
+            raise drift.DriftError(f"{label} {log.show(path)} {why}. Fix: {fix}; nothing was "
+                                   f"written.")
     # The log against the run's other written files, which may not exist yet.
     log_path = getattr(args, "log", None)
     if not log_path:

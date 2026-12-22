@@ -145,7 +145,8 @@ is added.
   write inside the game folder. `creations` writes only its saved copy: on the first run, and with `--save` (a
   temporary file, then a replace); it refuses a saved copy in the game folder or the catalog's folder. Its JSON has
   `counts`, `added`, `removed`, `updated` (each with `changes`), `result` and `exit`; `Timestamp` is never
-  compared, because the game rewrites it when a save loads. Nothing else is written. Never rerun `snapshot --force` in place of `check` after
+  compared, because the game rewrites it when a save loads. `--log` writes the log file you name, and isn't checked against
+  the game folder: name a file outside it. Nothing else is written. Never rerun `snapshot --force` in place of `check` after
   an update: that replaces the baseline the check needs.
 - Exit codes: dlls 0 all work, 1 some need Address Library / may fail / need newer SFSE / SFSE missing, 2 SFSE
   refuses some (locked, blocked by name, or damaged version data), or a Game Pass install with an SFSE plugin checked (Game Pass with none checked gives 0), 3 can't read or

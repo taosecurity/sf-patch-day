@@ -3609,6 +3609,32 @@ class TestOutputNamesAreAccepted(Temp):
             with self.subTest(name):
                 cli.check_output(argparse.Namespace(log=self.p(name), out=None))
 
+    def test_a_saved_copy_with_another_ending_is_to_be_renamed(self):
+        # A new name, as the refusal said, saved a first copy: the changes since the old one were never shown.
+        cat, old = self.p("game", "ContentCatalog.txt"), self.p("mine", "catalog.bak")
+        write(cat, mk.catalog({"a": mk.creation("Example Hats"), "b": mk.creation("Example Boots")}))
+        code, text = run("creations", "--catalog", cat, "--saved", old)
+        self.assertEqual(code, 3, text)
+        self.assertIn("give --saved a new file name", text)  # nothing there yet
+        write(old, mk.catalog({"a": mk.creation("Example Hats")}))
+        code, text = run("creations", "--catalog", cat, "--saved", old)
+        self.assertEqual(code, 3, text)
+        self.assertIn("rename it so that it ends in .txt, and give --saved that name", text)
+        self.assertNotIn("give --saved a new file name", text)
+
+    def test_log_is_not_the_catalog_the_run_finds_by_itself(self):
+        cat, found = self.p("game", "ContentCatalog.txt"), paths.candidate_catalogs
+        write(cat, mk.catalog({"a": mk.creation("Example Hats")}))
+        paths.candidate_catalogs = lambda env=None: [cat]
+        try:
+            code, text = run("creations", "--saved", self.p("mine", "saved.txt"), "--log", cat)
+        finally:
+            paths.candidate_catalogs = found
+        self.assertEqual(code, 3, text)
+        self.assertIn("is the same file as the input ContentCatalog.txt", text)
+        with open(cat, "rb") as f:
+            self.assertEqual(f.read(), mk.catalog({"a": mk.creation("Example Hats")}))
+
 
 class TestResultNamesMissingSFSE(Temp):
     """(0.7.0) The RESULT line says SFSE is missing, not only the SFSE line higher up."""

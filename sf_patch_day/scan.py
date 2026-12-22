@@ -809,6 +809,10 @@ def _unreadable(b, show_all, n):
     return f"({b['unreadable_count']}): {', '.join(shown)}" + (f", +{more} more" if more else "")
 
 
+# What built_with() finds that leaves a part of the program unread.
+PARTLY_READ = {"upx", "packed", "nsis", "inno", "7z_sfx", "zip_sfx", "pyinstaller_unreadable", "dotnet_bundle"}
+
+
 def text_report(rep, show_strings=False, list_bundle=False):
     lines = ["Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a "
              "verdict."]
@@ -864,14 +868,14 @@ def text_report(rep, show_strings=False, list_bundle=False):
             lines += _bundle_lines(b, show_strings, list_bundle)
         signs = r["network_signs"]
         keys = {x["key"] for x in r["built_with"]}
-        partly = "pyinstaller_unreadable" in keys or b and (b["unreadable"] or b["cut"])
+        partly = keys & PARTLY_READ or im["problem"] or b and (b["unreadable"] or b["cut"])
         if not signs and "dotnet_bundle" in keys:
             lines.append("  network signs: none found in the launcher; the .NET code bundled inside wasn't checked")
         elif not signs and partly:
             lines.append("  network signs: none found in what could be read")
         elif not signs:
             lines.append("  network signs: none found")
-        elif signs == ["web addresses"] and (partly or "dotnet_bundle" in keys):
+        elif signs == ["web addresses"] and partly:
             lines.append("  network signs: web addresses only in what could be read (often a home page or help link)")
         elif signs == ["web addresses"]:
             lines.append("  network signs: web addresses only (often a home page or help link; nothing else points "
