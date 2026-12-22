@@ -125,6 +125,17 @@ def collect(inputs):
     return items, al_files, problems
 
 
+def collect_installed(folder):
+    """(DLL items, [problems], [labels of skipped DLLs]) for the game's own plugins folder. SFSE loads only the DLLs
+    directly in it, so those in its subfolders and zips are skipped, and nothing unreadable down there counts."""
+    items, _al_files, problems = collect([folder])
+    top = [i for i in items if i.member is None and not os.path.dirname(i.label)]
+    for path, why in problems:
+        if path != folder:
+            log.info("collect", f"{path}: {why}; not counted, SFSE doesn't look there")
+    return top, [p for p in problems if p[0] == folder], [i.label for i in items if i not in top]
+
+
 def _with_bytes(item, fn, what="a plugin DLL"):
     """Calls fn(data) with the DLL's bytes (an mmap for files on disk). what: names the size limit in the message
     for a zip member that's too big."""
@@ -381,10 +392,14 @@ def game_version(game):
     return v[:3]
 
 
-def run(inputs, target, game, game_pass=False, al_dirs=()):
+def run(inputs, target, game, game_pass=False, al_dirs=(), installed=False):
     """The full report as a dict, with 'exit'. al_dirs: more folders where only the Address Library file is
-    looked for (their DLLs aren't judged)."""
-    items, al_files, problems = collect(inputs)
+    looked for (their DLLs aren't judged). installed: inputs is the game's own plugins folder, so only what SFSE
+    loads from it is judged."""
+    if installed:
+        (items, problems, skipped), al_files, al_dirs = collect_installed(inputs[0]), {}, inputs
+    else:
+        (items, al_files, problems), skipped = collect(inputs), []
     for d in al_dirs:
         try:
             for f in os.listdir(d):
@@ -416,6 +431,7 @@ def run(inputs, target, game, game_pass=False, al_dirs=()):
             "game_pass": game_pass,
             "sfse": base, "address_library": {"file": al_name, "found": al_where}, "inputs": inputs,
             "problems": [{"path": p, "problem": m} for p, m in problems], "plugins": results, "counts": counts,
+            "skipped_dlls": skipped,
             "exit": worst}
 
 
@@ -452,6 +468,8 @@ def _text_lines(rep, how_version):
                  "NOT FOUND in the folders checked (plugins that use it wait for its update)"))
     for p in rep["problems"]:
         lines.append(f"CANNOT READ: {p['path']}: {p['problem']}")
+    for label in rep["skipped_dlls"]:
+        lines.append(f"NOTE: {label} was not checked: SFSE loads only the DLLs directly in its plugins folder")
     lines.append("")
     if not rep["plugins"]:
         lines.append("No DLLs found in: " + ", ".join(rep["inputs"]) if rep["inputs"] else "No DLLs to check.")

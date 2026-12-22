@@ -2872,6 +2872,52 @@ class TestSFSERefuses(Temp):
         self.assertEqual(self.judge(address=3, structure=8)["verdict"], dlls.MAY_FAIL)
 
 
+class TestInstalledFolder(Temp):
+    """(0.7.0) SFSE loads only the DLLs directly in Data\\SFSE\\Plugins, so the default run judges only those."""
+
+    def make_game(self):
+        game = self.p("Starfield")
+        plugins = os.path.join(game, "Data", "SFSE", "Plugins")
+        write(os.path.join(game, "Starfield.exe"), mk.pe_file(file_version=(1, 16, 300, 0)))
+        write(os.path.join(game, "sfse_1_16_300.dll"), mk.pe_file(file_version=(0, 0, 2, 30)))
+        write(os.path.join(plugins, "Good.dll"), mk.sfse_plugin(name="Good", compatible=[V300]))
+        write(os.path.join(plugins, "Backup", "Good.dll"), mk.sfse_plugin(name="Good", compatible=[V244]))
+        with zipfile.ZipFile(os.path.join(plugins, "old.zip"), "w") as z:
+            z.writestr("Good.dll", mk.sfse_plugin(name="Good", compatible=[V244]))
+        return game, plugins
+
+    def test_only_top_level_dlls_count(self):
+        game, plugins = self.make_game()
+        code, out = run("dlls", "--game", game)
+        self.assertEqual(code, 0, out)
+        self.assertIn("RESULT: everything checked loads (works: 1)", out)
+        notes = [l for l in out.splitlines() if l.startswith("NOTE:")]
+        self.assertEqual(len(notes), 2, out)
+        self.assertIn("old.zip :: Good.dll", notes[0])
+        self.assertIn(os.path.join("Backup", "Good.dll"), notes[1])
+        rep = json.loads(run("dlls", "--json", "--game", game)[1])
+        self.assertEqual([r["file"] for r in rep["plugins"]], ["Good.dll"])
+        self.assertEqual(rep["skipped_dlls"], ["old.zip :: Good.dll", os.path.join("Backup", "Good.dll")])
+        # A folder named on the command line keeps the full search.
+        rep = json.loads(run("dlls", "--json", "--game", game, plugins)[1])
+        self.assertEqual((len(rep["plugins"]), rep["skipped_dlls"], rep["exit"]), (3, [], 2))
+
+    def test_damaged_backup_zip(self):
+        """SFSE never opens it, so it can't fail the run."""
+        game, plugins = self.make_game()
+        write(os.path.join(plugins, "old.zip"), b"not a zip")
+        code, out = run("dlls", "--game", game)
+        self.assertEqual(code, 0, out)
+
+    def test_address_library_file_must_be_at_the_top_too(self):
+        game, plugins = self.make_game()
+        write(os.path.join(plugins, "Good.dll"), mk.sfse_plugin(name="Good", address=4, structure=8))
+        write(os.path.join(plugins, "Backup", "versionlib-1-16-300-0.bin"), b"made-up")
+        self.assertEqual(run("dlls", "--game", game)[0], 1)
+        write(os.path.join(plugins, "versionlib-1-16-300-0.bin"), b"made-up")
+        self.assertEqual(run("dlls", "--game", game)[0], 0)
+
+
 def _bash():
     """bash, or on Windows the one that comes with Git (plain bash.exe there is WSL)."""
     if os.name != "nt":

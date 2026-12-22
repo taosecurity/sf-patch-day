@@ -325,7 +325,8 @@ def cmd_dlls(args):
         # The Address Library file usually lives in the game's plugin folder even when you check a download.
         al_dirs.append(paths.sfse_plugins_folder(game))
     log.info("dlls", f"target {target}, game {game}, inputs {inputs}, Address Library also looked for in {al_dirs}")
-    rep = dlls.run(inputs, target, game, game_pass=bool(game and paths.is_game_pass(game)), al_dirs=al_dirs)
+    rep = dlls.run(inputs, target, game, game_pass=bool(game and paths.is_game_pass(game)), al_dirs=al_dirs,
+                    installed=folder_state == "read")
     rep["pluginsFolder"] = folder_state  # "missing", "read" (the game's default folder) or "not used" (paths given)
     if args.json:
         say(json.dumps(rep, indent=1))
