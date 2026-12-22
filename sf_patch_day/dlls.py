@@ -222,6 +222,8 @@ def _ruling(block, target, al_present, sfse_version, scan_signs):
         return answer(NOT_SFSE, "no SFSEPlugin_Version export")
     if not block["data_version"]:
         return answer(LOCKED, "version data format 0, which SFSE refuses", BROKEN_TODO)
+    if not block["name"]:
+        return answer(LOCKED, "no plugin name in its version data, which SFSE refuses", BROKEN_TODO)
     if sfse_version is not None and block["sfse_required"] > sfse_version:
         return answer(NEEDS_SFSE, f"asks for SFSE {pe.version_text(block['sfse_required'])}, "
                                   f"installed SFSE is {pe.version_text(sfse_version)}")

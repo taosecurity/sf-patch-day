@@ -2821,6 +2821,12 @@ class TestSFSERefuses(Temp):
         code, out = run("dlls", "--game-version", "1.16.300", self.p("Bad"))
         self.assertIn("RESULT: some plugins are locked to other game versions (locked: 2)", out)
 
+    def test_no_name(self):
+        r = self.judge(name="", compatible=[V300])
+        self.assertEqual(r["verdict"], dlls.LOCKED)
+        self.assertIn("no plugin name", r["reason"])
+        self.assertIn("ask its author for a fixed build", r["what_to_do"])
+
 
 def _bash():
     """bash, or on Windows the one that comes with Git (plain bash.exe there is WSL)."""
