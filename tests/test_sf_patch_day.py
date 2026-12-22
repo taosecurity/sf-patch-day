@@ -2794,5 +2794,70 @@ class TestResultNamesMissingSFSE(Temp):
         self.assertIn("no SFSE plugins folder, so no plugins were checked; SFSE for this game version is missing", line)
 
 
+def _bash():
+    """bash, or on Windows the one that comes with Git (plain bash.exe there is WSL)."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    folder = shutil.which("git")
+    for _ in range(3):  # git.exe sits in Git\\cmd, Git\\bin or Git\\mingw64\\bin
+        folder = folder and os.path.dirname(folder)
+        if folder and os.path.isfile(os.path.join(folder, "bin", "bash.exe")):
+            return os.path.join(folder, "bin", "bash.exe")
+    return None
+
+
+CI_YML = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows", "ci.yml")
+
+
+@unittest.skipUnless(_bash(), "no bash")
+@unittest.skipUnless(os.path.isfile(CI_YML), "no .github here (the release zip leaves it out)")
+class TestReleaseRerun(Temp):
+    """(0.7.0) Rerunning the release job compares the published checksum with the one it just built."""
+
+    FAKE_GH = '''gh() {
+  case "$1 $2" in
+    "release view") ls published-release ;;
+    "release download") cp published-release/* "$5"/ ;;
+    "release edit") echo EDITED ;;
+    *) echo "unexpected gh $*"; return 9 ;;
+  esac
+}
+'''
+
+    def script(self):
+        with open(CI_YML, encoding="utf-8") as f:
+            text = f.read()
+        step = text[text.index("- name: Publish the GitHub release"):]
+        block = step[step.index("run: |\n") + len("run: |\n"):]
+        lines = []
+        for line in block.splitlines():
+            if line.strip() and not line.startswith(" " * 10):
+                break
+            lines.append(line[10:])
+        return "\n".join(lines) + "\n"
+
+    def rerun(self, published, built):
+        import hashlib
+        import subprocess
+        for folder, data in (("published-release", published), ("dist", built)):
+            write(self.p(folder, "tool.zip"), data)
+            write(self.p(folder, "tool.zip.sha256"), f"{hashlib.sha256(data).hexdigest()}  tool.zip\n".encode())
+        write(self.p("publish.sh"), (self.FAKE_GH + self.script()).encode())
+        env = dict(os.environ, GITHUB_REF_NAME="v1.2.3")
+        p = subprocess.run([_bash(), "-e", "publish.sh"], cwd=self.tmp, env=env, capture_output=True, timeout=60)
+        return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
+
+    def test_same_checksum_refreshes_the_notes(self):
+        code, out = self.rerun(b"same", b"same")
+        self.assertEqual(code, 0, out)
+        self.assertIn("EDITED", out)
+
+    def test_different_checksum_stops(self):
+        code, out = self.rerun(b"published", b"rebuilt")
+        self.assertEqual(code, 1, out)
+        self.assertIn("differs from this build of the tag", out)
+        self.assertNotIn("EDITED", out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

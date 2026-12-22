@@ -97,6 +97,16 @@ jobs:
             for f in dist/*; do
               if printf '%s\n' "$out" | grep -qxF "$(basename "$f")"; then have=$((have+1)); else missing=$((missing+1)); fi
             done
+            if [ "$missing" -eq 0 ]; then   # a rerun: what is published must be what this tag builds
+              mkdir -p build/published
+              gh release download "$GITHUB_REF_NAME" --dir build/published
+              for f in dist/*.sha256; do
+                if [ "$(cat "$f")" != "$(cat "build/published/$(basename "$f")")" ]; then
+                  echo "The published $(basename "$f") differs from this build of the tag. Fix it by hand; a rerun never replaces a published file."; exit 1
+                fi
+              done
+              (cd build/published && sha256sum -c ./*.sha256)
+            fi
             if [ "$missing" -gt 0 ] && [ "$have" -gt 0 ]; then
               echo "The release has $have of the files and lacks $missing. Fix it by hand; a rerun never replaces a published file."; exit 1
             fi
