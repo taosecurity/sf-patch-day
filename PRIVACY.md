@@ -38,8 +38,8 @@ sf-patch-day runs on your own computer, offline. It collects no data and sends n
 - `drift init` writes the mods file you name; `drift snapshot` writes the baseline you name. Both refuse to write
   inside the game folder.
 - `creations` writes a copy of the Creations catalog on its first run and with `--save`: to
-  `%LOCALAPPDATA%\sf-patch-day\ContentCatalog-saved.txt` (on Linux, `$XDG_STATE_HOME/sf-patch-day`), or to the file you
-  name with `--saved`. It makes that folder when it isn't there.
+  `%LOCALAPPDATA%\sf-patch-day\ContentCatalog-saved.txt` (on Linux, `$XDG_STATE_HOME/sf-patch-day`, by
+  default `~/.local/state/sf-patch-day`), or to the file you name with `--saved`. It makes that folder when it isn't there.
 - `--log <file>` writes a troubleshooting log to that file.
 
 Nothing else.

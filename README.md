@@ -718,7 +718,8 @@ What each line means:
 - **web addresses, host names, IP-address-like text:** found in the file's text (plain and UTF-16). Version
   numbers that look like addresses (1.0.0.0) are left out, and so is UTF-16 address-like text right after a name that
   ends in "Version" (the entries of a program's version resource). Certificate, schema and license addresses are counted
-  as "usually harmless" and not listed (add `--show-strings` to see them). Addresses inside the signature itself
+  as "usually harmless" and not listed (add `--show-strings` to see them), and they are no network sign. That goes for
+  those in a PyInstaller program's Python code too. Addresses inside the signature itself
   are skipped.
 - **network names in its text but not in its imports:** network DLL or function names written in the file but
   not imported. A program that loads DLLs at run time can reach them this way. Only plain text is searched for these
@@ -733,7 +734,8 @@ What each line means:
   the modules in it that aren't Python's or PyInstaller's own, as text, not decompiled. If one of these lies past
   the end of the archive, or its data is cut short or damaged, the report counts it and names it as one that
   couldn't be read. Python's own modules, bundled DLLs and data files are only listed: `scan` doesn't open them
-  or check that they are whole.
+  or check that they are whole. That includes Python code that a program keeps in files outside the module archive,
+  which is rare.
 - **network signs:** a one-line summary. "web addresses only" usually means a home page or help link. "network signs
   in other bundled Python packages" can come from a library or from the app's own code: the PyInstaller lines name the
   packages.

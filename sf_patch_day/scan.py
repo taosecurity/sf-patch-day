@@ -336,6 +336,14 @@ def text_signs(data, imports, is_dotnet, skip=None, modules=(), full=False, tabl
             "dotnet_names": dotnet}
 
 
+def harmless_apart(signs, text):
+    """The bundled Python code's finds without the usually harmless addresses, which join the text's list of them."""
+    known = dict.fromkeys(text["harmless_urls"] + [u for s in signs for u in s["urls"] if harmless(u)])
+    text["harmless_urls"] = list(known)
+    signs = [{**s, "urls": [u for u in s["urls"] if not harmless(u)]} for s in signs]
+    return [s for s in signs if s["urls"] or s["names"]]
+
+
 def scan_one(item, full=False):
     """One file's result. full: what --compare needs: every text find, and a "full" part with every imported
     function, every export name and the link time."""
@@ -389,6 +397,8 @@ def scan_one(item, full=False):
                                                                                f"can't be read ({e})"})
         r["text"] = text_signs(data, entries, p.is_dotnet(), p.certificate_table(), modules, full,
                                p.string_tables())
+        if r["pyinstaller"]:
+            r["pyinstaller"]["code_signs"] = harmless_apart(r["pyinstaller"]["code_signs"], r["text"])
         return r
 
     try:
@@ -439,8 +449,8 @@ def how_sure(r):
     if "pyinstaller_unreadable" in keys:
         notes.append("PyInstaller, but its contents couldn't be read: the app's code wasn't checked")
     if "pyinstaller" in keys:
-        notes.append("PyInstaller: the app's scripts, and the bundled modules that aren't Python's or PyInstaller's "
-                     "own, were searched as text, not decompiled" +
+        notes.append("PyInstaller: the app's scripts, and the modules in its module archive that aren't Python's or "
+                     "PyInstaller's own, were searched as text, not decompiled" +
                      (", but not all of them could be read" if r["pyinstaller"]["unreadable"] or
                       r["pyinstaller"]["cut"] else ""))
     if "dotnet" in keys:

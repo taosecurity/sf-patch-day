@@ -248,7 +248,8 @@ REMOVED_STDLIB = {name: minor for minor, names in {
         "telnetlib uu xdrlib lib2to3"}.items() for name in names.split()}
 # The scanning Python's own list, plus PyInstaller's own modules.
 STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | {
-    "__main__", "_pyi_rth_utils", "pyimod01_archive", "pyimod02_importers", "pyimod03_ctypes", "pyimod04_pywin32"}
+    "__main__", "_pyi_rth_utils", "pyimod01_archive", "pyimod02_importers", "pyimod03_ctypes", "pyimod04_pywin32",
+    "pyi_splash"}
 URL = re.compile(rb"(?:https?|ftp|wss?)://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{3,200}")
 
 
@@ -346,6 +347,6 @@ def summarize(data, cookie):
     out["unreadable_count"] = len(out["unreadable"])
     out["unreadable"] = out["unreadable"][:50]
     log.info("pyinst", f"Python {pyver}, {len(toc)} entries, {out['modules']} modules "
-                       f"({out['stdlib_modules']} standard library), {len(out['code_signs'])} places with network signs"
+                       f"({out['stdlib_modules']} standard library), {len(out['code_signs'])} places with addresses or network names"
                        f"{', decompression limit reached' if budget.cut else ''}")
     return out

@@ -136,7 +136,7 @@ def pyi_program(script=b"", modules=(), extra_entries=(), **kw):
     return mk.pe_file(imports=PLAIN_IMPORTS) + mk.carchive(entries, **kw)
 
 
-URL = b"https://api.example.net/check/latest"
+URL = b"https://api.mytool-site.org/check/latest"  # example.net counts as harmless
 
 
 class TestPyInstaller(unittest.TestCase):
@@ -872,8 +872,8 @@ class TestCompare(Temp):
                                           ("z", "PYZ.pyz", mk.pyz([("mytool.net", b" " + URL)]), False)])
         code, text = run("scan", self.put("t.exe", exe))
         self.assertIn("web addresses in other bundled packages: mytool (1)", text)
-        self.assertIn("how sure: PyInstaller: the app's scripts, and the bundled modules that aren't Python's or "
-                      "PyInstaller's own, were searched as text, not decompiled", text)
+        self.assertIn("how sure: PyInstaller: the app's scripts, and the modules in its module archive that aren't "
+                      "Python's or PyInstaller's own, were searched as text, not decompiled", text)
 
     def test_network_signs_in_the_modules_count(self):
         # (0.9.0) An app whose script only starts its own package got "network signs: none found", under a line that
@@ -894,6 +894,31 @@ class TestCompare(Temp):
         text = run("scan", path)[1]
         self.assertIn("network signs: none found", text)
         self.assertNotIn("in other bundled packages", text)
+
+    def test_a_license_link_in_bundled_code_is_no_network_sign(self):
+        # (0.9.0) Many libraries name their license's address in their documentation text.
+        link = "http://www.apache.org/licenses/LICENSE-2.0"
+        blob = marshal.dumps(compile(f'"""Licensed under {link}"""\nx = 1\n', "x.py", "exec"))
+        for name, exe in (("script", pyi_program(blob)), ("module", pyi_program(b"x", [("somelib.main", blob)]))):
+            path = self.put(name + ".exe", exe)
+            text = run("scan", path)[1]
+            self.assertIn("network signs: none found", text)
+            self.assertNotIn("web addresses in other bundled packages", text)
+            self.assertIn("usually harmless addresses (certificates, schemas, licenses): 1\n", text)
+            self.assertIn(link, run("scan", "--show-strings", path)[1])
+        both = self.put("both.exe", pyi_program(b"x", [("somelib.main", blob + b" " + URL)]))
+        text = run("scan", both)[1]
+        self.assertIn("web addresses in other bundled packages: somelib (1)", text)
+        self.assertIn("  network signs: network signs in other bundled Python packages\n", text)
+        f = self.scan_json(both)[1]["files"][0]
+        self.assertEqual((f["pyinstaller"]["code_signs"][0]["urls"], f["text"]["harmless_urls"]),
+                         ([URL.decode()], [link]))
+
+    def test_pyinstallers_splash_module_is_its_own(self):
+        # (0.9.0) pyi_splash talks to the splash screen over a local socket: a network sign for any app that has one.
+        text = run("scan", self.put("t.exe", pyi_program(b"x", [("pyi_splash", b"\xda\x06socket")])))[1]
+        self.assertIn("network signs: none found", text)
+        self.assertNotIn("other packages", text)
 
     def test_a_plain_word_is_not_a_network_name(self):
         # (0.9.0) "This function requests a copy" in a library's documentation text was a network sign.
