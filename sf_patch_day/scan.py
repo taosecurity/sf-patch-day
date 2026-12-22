@@ -581,6 +581,10 @@ def _program_changes(old_item, new_item):
         return {"error": "; ".join(errors)}
     fa, fb = _finding_lists(a), _finding_lists(b)
     findings = {k: _added_removed(fa[k], fb[k]) for k in fa}
+    hosts = findings["host names"]  # a name the other side holds inside a web address is neither new nor gone
+    for key, other in (("added", a), ("removed", b)):
+        in_urls = {_host(u) for u in other["text"]["urls"] + other["text"]["harmless_urls"]}
+        hosts[key] = [h for h in hosts[key] if h not in in_urls]
     return {"link_time": {"old": a["full"]["link_time"], "new": b["full"]["link_time"]},
             "signature": {"old": a["signature"], "new": b["signature"],
                           "changed": _signature_changed(a["signature"], b["signature"])},

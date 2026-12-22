@@ -799,7 +799,7 @@ class TestCompare(Temp):
         self.assertEqual(len(ran_on), 1)
         self.assertIn("the same address can be listed as both added and removed", ran_on[0])
         self.assertEqual(notes(address + b"\0", address + b"\0https://docs.mytool.org/\0"), [])  # one more address
-        self.assertEqual(len(notes(address + b"\0", address + b"\0api.mytool.org\0", go=True)), 1)
+        self.assertEqual(len(notes(address + b"\0", address + b"\0docs.mytool.org\0", go=True)), 1)
 
     def test_program_with_a_zip_inside(self):
         with open(self.zip("inner.zip", {"readme.txt": b"same"}), "rb") as f:
@@ -837,6 +837,15 @@ class TestCompare(Temp):
                 "PyInstaller other bundled files": ["data/helper.exe", "pyi_rth_extra"]}
         self.assertEqual(findings(old, new), {k: {"added": v, "removed": []} for k, v in want.items()})
         self.assertEqual(findings(new, old), {k: {"added": [], "removed": v} for k, v in want.items()})
+
+    def test_host_name_that_became_a_web_address(self):
+        a = self.zip("a.zip", {"t.exe": mk.pe_file(imports=PLAIN_IMPORTS, extra=b"\0api.mytool.org\0old.mytool.org\0")})
+        b = self.zip("b.zip", {"t.exe": mk.pe_file(imports=PLAIN_IMPORTS, extra=b"\0https://api.mytool.org/v1\0")})
+        for old, new, url, host in ((a, b, "added", "removed"), (b, a, "removed", "added")):
+            rep = json.loads(run("scan", "--compare", "--json", old, new)[1])
+            self.assertEqual(rep["changed"][0]["program"]["findings"],
+                             {"web addresses": {url: ["https://api.mytool.org/v1"], host: []},
+                              "host names": {url: [], host: ["old.mytool.org"]}})
 
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
