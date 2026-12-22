@@ -429,11 +429,13 @@ sf-pex-tools. An update since the snapshot may have changed a function's argumen
 that. So compare each named function with the calls in your scripts by hand first, rebuild if you need to, and then
 run `snapshot --force`. A record you add to `records` after the snapshot gets the same `SKIP` once the master has
 changed since the snapshot, and so do the records of a master you add: compare each named record with what your mod
-relies on, such as its copy of the record.
+relies on, such as its copy of the record. When such a function or record isn't in the master now either, the `SKIP`
+line says so: check the name, and if it's right, the update removed it.
 
 Names are matched the way the game matches them: Editor IDs, script paths and function names ignore case, and
 record types are read in upper case. A record, stage, script or function that is missing now and was also missing
-when you took the baseline is a `NOTE` (check the name), not a rebuild. `snapshot` already names the records it
+when you took the baseline is a `NOTE` (check the name), not a rebuild. A baseline taken before 0.8.1 doesn't hold the
+functions it missed, so those get a `SKIP`. `snapshot` already names the records it
 can't find on its summary line, and `check` compares records again only after the master changed, so check the
 snapshot's line for typos.
 
@@ -696,7 +698,8 @@ What each line means:
   as "usually harmless" and not listed (add `--show-strings` to see them). Addresses inside the signature itself
   are skipped.
 - **network names in its text but not in its imports:** network DLL or function names written in the file but
-  not imported. A program that loads DLLs at run time can reach them this way.
+  not imported. A program that loads DLLs at run time can reach them this way. Only plain text is searched for these
+  names, not UTF-16.
 - **.NET network names:** for .NET programs, names such as `HttpClient` and `System.Net.Http`.
 - **PyInstaller bundle:** the Python version, the app's entry scripts, the other packages bundled (libraries, or
   the app's own code), the network modules bundled (`urllib.request`, `socket` and others; bundled isn't proof

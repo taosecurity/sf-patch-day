@@ -105,7 +105,8 @@ copies with their own before `snapshot --force`, and take the new baseline only 
 for. `check` also prints `SKIP` (exit 1) for each function the baseline doesn't hold, such as one added to the
 mods file after the snapshot, and names it. Have the author compare those with the calls in their scripts before
 `snapshot --force`, in the same way. The same goes for each record the baseline doesn't hold, once the master has
-changed since the snapshot: have the author compare it with what the mod relies on. A `note:` line saying init couldn't read an archive means that archive's scripts aren't in the mods file: have
+changed since the snapshot: have the author compare it with what the mod relies on. A `SKIP` line that says a name isn't
+there now and isn't in the baseline means a wrong name or something an update removed: have the author check which. A `note:` line saying init couldn't read an archive means that archive's scripts aren't in the mods file: have
 the author fix it and run init again. A `note:` line saying a
 call passes a different number of arguments than the installed master takes, or calls a function no master defines
 now, means the mod was built against another game version. A `--pex-tools` folder that doesn't hold sf-pex-tools

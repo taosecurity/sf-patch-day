@@ -1047,7 +1047,7 @@ def master_esm(stages=(10, 20), conditions=(1, 2), glob_value=1.0, compress=Fals
     return mk.plugin(0x1, ["Starfield.esm"], [
         mk.group("QUST", quests),
         mk.group("CNDF", [mk.cndf(0x01000801, "TM_Start", conditions)]),
-        mk.group("GLOB", [mk.glob(0x01000802, "TM_Glob", glob_value)]),
+        mk.group("GLOB", [] if glob_value is None else [mk.glob(0x01000802, "TM_Glob", glob_value)]),
     ])
 
 
@@ -1573,7 +1573,8 @@ class TestDriftFunctions(Temp):
             b = json.load(f)
         funcs = b["masters"]["TestMaster.esm"]["functions"]
         # trycount matches TryCount: Papyrus names ignore case.
-        self.assertEqual(funcs["Scripts/SfPexToolsTest/Alpha.pex"], {"AddMission": 2, "Score": 3, "trycount": 0})
+        self.assertEqual(funcs["Scripts/SfPexToolsTest/Alpha.pex"], {"AddMission": 2, "Score": 3, "trycount": 0,
+                                                                     "NoSuchFunction": None})
         self.assertIsNone(funcs["scripts/SfPexToolsTest/Gone.pex"])
         code, out = run("drift", "check", "--mods", mods, "--baseline", base, "--data", data,
                         "--pex-tools", TOOLS.folder)
@@ -1646,14 +1647,40 @@ class TestDriftNewRecords(Temp):
             json.dump(b, f)
         self.assert_skipped(*self.check(), "TM_Quest, TM_Glob")
 
+    def assert_not_found(self, code, out, names):
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"SKIP     TestMaster.esm: {names} not found now, and not in the baseline", out)
+        self.assertIn("RESULT: no rebuild found, but some checks were skipped", out)
+
+    def test_new_record_the_update_removed(self):
+        self.snapshot(self.QUEST)
+        self.list_records(self.QUEST, self.GLOB)
+        write(os.path.join(self.data, "TestMaster.esm"), master_esm(glob_value=None))
+        self.assert_not_found(*self.check(), "TM_Glob")
+
+    def test_missing_record_of_a_master_the_baseline_doesnt_hold(self):
+        self.snapshot(self.QUEST)
+        with open(self.base, encoding="utf-8") as f:
+            b = json.load(f)
+        b["masters"] = {}
+        with open(self.base, "w", encoding="utf-8") as f:
+            json.dump(b, f)
+        self.list_records(self.QUEST, {"edid": "TM_Typo", "type": "GLOB"})
+        code, out = self.check()
+        self.assert_not_found(code, out, "TM_Typo")
+        self.assert_skipped(code, out, "TM_Quest")
+
+    def test_record_the_snapshot_missed_for_its_wrong_type(self):
+        self.snapshot(self.QUEST, dict(self.GLOB, type="MISC"))
+        self.list_records(self.QUEST, self.GLOB)
+        write(os.path.join(self.data, "TestMaster.esm"), master_esm(glob_value=9.0))
+        self.assert_skipped(*self.check(), "TM_Glob")
+
     def test_record_the_snapshot_looked_for_in_vain(self):
-        # The baseline holds its name with nothing under it: the update added it, so there's nothing to compare.
+        # The baseline holds its name with nothing under it: added by the update, or missed by the snapshot.
         self.snapshot({"edid": "TM_NewQuest", "type": "QUST"})
         write(os.path.join(self.data, "TestMaster.esm"), master_esm(extra_quest=True))
-        code, out = self.check()
-        self.assertEqual(code, 1, out)
-        self.assertIn("TM_NewQuest: present now, missing in the baseline", out)
-        self.assertNotIn("not compared", out)
+        self.assert_skipped(*self.check(), "TM_NewQuest")
 
 
 @unittest.skipIf(TOOLS is None, "sf-pex-tools not found (set SF_PEX_TOOLS)")
@@ -1747,6 +1774,25 @@ class TestDriftNewFunctions(Temp):
         code, out = self.check()
         self.assert_skipped(code, out, self.API, "Ping()")
         self.assertIn("the snapshot ran without sf-pex-tools", out)
+        # The update removed a function and a script: the baseline can't tell, and check says so.
+        self.list_functions({self.API: ["Removed"], "scripts/TM/Gone.pex": ["Pay"]})
+        code, out = self.check()
+        self.assert_not_found(code, out, f"{self.API}: function Removed()")
+        self.assert_not_found(code, out, "scripts/TM/Gone.pex:")
+        self.assertEqual(out.count("(the snapshot ran without sf-pex-tools)"), 2, out)
+
+    def assert_not_found(self, code, out, what):
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, f"SKIP     {re.escape(what)} not .*now, and not in the baseline")
+        self.assertIn("RESULT: no rebuild found, but some checks were skipped", out)
+
+    def test_new_function_the_update_removed(self):
+        code, out = self.check_after({self.API: ["Ping"]}, {self.API: ["Ping", "Removed"]})
+        self.assert_not_found(code, out, f"{self.API}: function Removed()")
+
+    def test_new_script_the_update_removed(self):
+        code, out = self.check_after({self.API: ["Ping"]}, {self.API: ["Ping"], "scripts/TM/Gone.pex": ["Pay"]})
+        self.assert_not_found(code, out, "scripts/TM/Gone.pex:")
 
     def test_functions_the_baseline_holds_are_compared_as_before(self):
         both = {self.API: ["Ping", "GiveReward"]}

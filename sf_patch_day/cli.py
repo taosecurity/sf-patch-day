@@ -451,7 +451,7 @@ def cmd_drift(args):
                 f"{name}: {len(e['records'])} record(s) ({len(missing)} not found"
                 f"{': ' + ', '.join(missing) if missing else ''}), highest own FormID {e['max_own_id']}, probe "
                 f"{e['probe_id']}"
-                + (f", {sum(len(v or {}) for v in e['functions'].values())} function(s)" if e.get("functions") else "")
+                + (f", {sum(c is not None for v in e['functions'].values() for c in (v or {}).values())} function(s)" if e.get("functions") else "")
                 + (f", scripts not found (check the path and the \"ba2\" archive name): {', '.join(gone)}"
                    if gone else "")
                 + (f", {len(replaced) - len(lost)} replaced script(s)" if replaced else "")
