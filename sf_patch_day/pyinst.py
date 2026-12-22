@@ -256,8 +256,9 @@ def _strings_info(blob):
     return urls, names
 
 
-def summarize(data, cookie):
-    """The 'pyinstaller' part of a scan result. Raises BundleError when the package can't be read."""
+def summarize(data, cookie, full=False):
+    """The 'pyinstaller' part of a scan result. full: also the modules that hold network names but no web address.
+    Raises BundleError when the package can't be read."""
     pyver, toc, start = read_toc(data, cookie)
     budget = Budget()
     counts = {}
@@ -308,7 +309,7 @@ def summarize(data, cookie):
                 out["unreadable"].append(name)
                 continue
             urls, found = _strings_info(code)
-            if urls:
+            if urls or full and found:
                 out["code_signs"].append({"where": name, "kind": "module", "urls": urls, "names": found})
     out["cut"] = budget.cut
     out["unreadable"] = out["unreadable"][:50]

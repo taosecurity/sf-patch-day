@@ -760,6 +760,18 @@ class TestCompare(Temp):
         self.assertIn("is a link to another folder, so nothing was compared", text)
         self.assertIn("RESULT: CANNOT CHECK", text)
 
+    def test_network_names_in_a_bundled_module(self):
+        def found(old, new):
+            a, b = (self.zip(n, {"t.exe": pyi_program(b"x", [("mytool.update", code)])})
+                    for n, code in (("a.zip", old), ("b.zip", new)))
+            findings = json.loads(run("scan", "--compare", "--json", a, b)[1])["changed"][0]["program"]["findings"]
+            return findings.get("PyInstaller addresses and network names in its code")
+
+        link = b"z" + bytes([len(URL)]) + URL
+        self.assertEqual(found(b"z\x07urlopen", b"z\x07urlopen" + link),
+                         {"added": ["mytool.update: " + URL.decode()], "removed": []})
+        self.assertEqual(found(b"z\x07nothing", b"z\x07urlopen"), {"added": ["mytool.update: urlopen"], "removed": []})
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

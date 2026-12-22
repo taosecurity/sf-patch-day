@@ -335,7 +335,7 @@ def scan_one(item, full=False):
         r["pyinstaller"], modules = None, ()
         if cookie is not None:
             try:
-                r["pyinstaller"] = pyinst.summarize(data, cookie)
+                r["pyinstaller"] = pyinst.summarize(data, cookie, full)
                 # Dotted module names (webview.platforms.android) look like host names: left out of the hosts.
                 modules = r["pyinstaller"].pop("module_names")
                 r["built_with"].append({"key": "pyinstaller", "text": f"PyInstaller (Python "
