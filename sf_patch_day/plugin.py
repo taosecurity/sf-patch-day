@@ -262,8 +262,8 @@ class Plugin:
 
     def scan(self, want_edids=(), only_types=None):
         """(highest own FormID over all records, probe FormID, {lowercase editor id: (sig, form id, body)}).
-        only_types: when every wanted record's type is known, only records of those types are unpacked (fast on
-        Starfield.esm)."""
+        A record marked as deleted isn't found, though its data can still be in the file. only_types: when every
+        wanted record's type is known, only records of those types are unpacked (fast on Starfield.esm)."""
         want = {e.lower() for e in want_edids}
         found, max_own, probe = {}, 0, 0
         for sig, fid, flags, start, size, top in self.walk():
@@ -271,7 +271,7 @@ class Plugin:
                 max_own = max(max_own, fid & 0xFFFFFF)
                 if sig in PROBE_TYPES and top == sig and not flags & DELETED:
                     probe = max(probe, fid & 0xFFFFFF)
-            if not want or (only_types and sig not in only_types):
+            if not want or flags & DELETED or (only_types and sig not in only_types):
                 continue
             body = self.body(flags, start, size)
             edid = editor_id(body)

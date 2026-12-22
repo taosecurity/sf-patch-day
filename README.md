@@ -739,14 +739,16 @@ What each line means:
 - **network signs:** a one-line summary. "web addresses only" usually means a home page or help link. "network signs
   in other bundled Python packages" can come from a library or from the app's own code: the PyInstaller lines name the
   packages. "none found in what could be read" and "web addresses only in what could be read" mean that a part of the
-  program wasn't read: it is packed, an installer or a self-extracting archive, a .NET single-file app, or a
-  PyInstaller program or import table that couldn't be read in full. `how sure` says which.
+  program wasn't read: it is packed, an installer or a self-extracting archive, or a PyInstaller program or import
+  table that couldn't be read in full. For a .NET launcher or single-file app, "none found in the launcher" says where
+  the program's own code is, and only the "web addresses only" line has the words "in what could be read". `how sure`
+  says which it is.
 - **how sure:** what limits the evidence, such as a packed file, a .NET program, or bundled Python code that
   couldn't be read.
 
 Options: `--json` prints the report as JSON (each file's `what`, `built_with`, `signature`, `imports`, `risk`,
 `exports`, `text`, `pyinstaller`, `network_signs` and `how_sure`; under `pyinstaller`, `unreadable` names up to 50
-of the bundled files that couldn't be read, mostly with the reason, and `unreadable_count` counts them all); `--show-strings` lists every address and name
+of the bundled files that couldn't be read, mostly with the reason, and `unreadable_count` counts them all, with the modules of one archive whose names couldn't be read as one entry); `--show-strings` lists every address and name
 instead of the first 15; `--list-bundle` lists a PyInstaller program's contents. Exit 0 when every file was read,
 3 when a file or path couldn't be read (the others are still reported).
 
@@ -875,7 +877,8 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
   files; `--log` also refuses the other file the run writes, and with `scan --compare` any place inside a folder being
   compared.
 - In a PyInstaller program built from Python 2, `scan` can miss the network names `requests`, `socket` and `websocket`,
-  and it can't read modules whose names are stored in Python 2's way. The report counts those.
+  and it can't read modules whose names are stored in Python 2's way. The report counts those. It can also list
+  Python 2's own modules, such as `urllib2`, as other packages.
 - A Windows long-path prefix (`\\?\`) is not treated as the same folder as the plain spelling, so the check that
   stops a write into the game folder can miss it.
 - On Linux, when two folders differ only in letter case (`Data/SFSE/Plugins` and `Data/sfse/Plugins`),

@@ -458,6 +458,8 @@ def how_sure(r):
     if "dotnet_bundle" in keys:
         notes.append(".NET single-file app: the .NET code bundled inside wasn't read (a self-contained app also "
                      "carries all of .NET, network parts included), so its network use can't be seen here")
+    if "dotnet_launcher" in keys:
+        notes.append(".NET app launcher: the program's .NET code is in the .dll beside it, so scan that too")
     if r["risk"]["dll_loading"]["imports"] and not r["risk"]["dll_loading"]["note"]:
         notes.append("it loads DLLs at run time, so it can reach functions that aren't in its imports")
     if r["imports"]["problem"]:
@@ -810,7 +812,8 @@ def _unreadable(b, show_all, n):
 
 
 # What built_with() finds that leaves a part of the program unread.
-PARTLY_READ = {"upx", "packed", "nsis", "inno", "7z_sfx", "zip_sfx", "pyinstaller_unreadable", "dotnet_bundle"}
+PARTLY_READ = {"upx", "packed", "nsis", "inno", "7z_sfx", "zip_sfx", "pyinstaller_unreadable", "dotnet_bundle",
+               "dotnet_launcher"}
 
 
 def text_report(rep, show_strings=False, list_bundle=False):
@@ -871,6 +874,8 @@ def text_report(rep, show_strings=False, list_bundle=False):
         partly = keys & PARTLY_READ or im["problem"] or b and (b["unreadable"] or b["cut"])
         if not signs and "dotnet_bundle" in keys:
             lines.append("  network signs: none found in the launcher; the .NET code bundled inside wasn't checked")
+        elif not signs and "dotnet_launcher" in keys:
+            lines.append("  network signs: none found in the launcher; the program's .NET code is in the .dll beside it")
         elif not signs and partly:
             lines.append("  network signs: none found in what could be read")
         elif not signs:

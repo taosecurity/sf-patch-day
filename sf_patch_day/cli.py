@@ -249,8 +249,9 @@ def check_output(args):
         why, fix = None, f"give {label} a new file name in your own folder (for example report.txt)"
         if os.path.isdir(path):
             why = "is a folder, not a file"
-        elif os.path.splitext(name.rstrip(". "))[1].lower() not in ("",) + OUTPUT_ENDINGS:
-            why = f"doesn't end in {OUTPUT_NAMES} (a name with no ending is fine too)"
+        elif (ending := os.path.splitext(name.rstrip(". "))[1]).lower() not in ("",) + OUTPUT_ENDINGS:
+            why = (f"doesn't end in {OUTPUT_NAMES} (its ending is \"{log.show(ending)}\"; a name with no ending is fine "
+                   f"too)")
             if label == "--saved" and os.path.exists(path):
                 fix = ("if it's your saved copy, rename it so that it ends in .txt, and give --saved that name (with a "
                        "new file name, the run would only save a first copy)")

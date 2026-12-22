@@ -1688,6 +1688,22 @@ class TestDriftNewRecords(Temp):
         self.assertIn("by hand before you run snapshot --force", out)
         self.assertIn("RESULT: no rebuild found, but some checks were skipped", out)
 
+    def test_a_record_the_update_marked_as_deleted_is_gone(self):
+        # The Creation Kit's delete flag can leave the data in the file: check saw the same record and no rebuild.
+        def master(flags):
+            return mk.plugin(0x1, ["Starfield.esm"], [mk.group("GLOB", [
+                mk.record("GLOB", 0x01000802, [mk.edid("TM_Glob"), mk.sub("FLTV", bytes(4))], flags=flags)])])
+        for rule in (self.GLOB, {"edid": "TM_Glob"}):
+            with self.subTest(rule=rule):
+                write(os.path.join(self.data, "TestMaster.esm"), master(0))
+                if os.path.exists(self.base):
+                    os.remove(self.base)
+                self.snapshot(rule)
+                write(os.path.join(self.data, "TestMaster.esm"), master(0x20))
+                code, out = self.check()
+                self.assertEqual(code, 2, out)
+                self.assertIn("ACTION   TM_Glob: GONE", out)
+
     def test_new_record_and_an_updated_master(self):
         self.snapshot(self.QUEST)
         self.list_records(self.QUEST, self.GLOB)
@@ -3608,6 +3624,12 @@ class TestOutputNamesAreAccepted(Temp):
         for name in ("a.txt", "b.LOG", "c.json", "d.md", "e.csv", "noending", ".hidden"):
             with self.subTest(name):
                 cli.check_output(argparse.Namespace(log=self.p(name), out=None))
+
+    def test_the_refusal_names_the_ending(self):
+        # "baseline-1.16.244" looks like a name with no ending, which the refusal says is fine.
+        with self.assertRaises(drift.DriftError) as e:
+            cli.check_output(argparse.Namespace(log=None, out=self.p("baseline-1.16.244")))
+        self.assertIn('(its ending is ".244"; a name with no ending is fine too)', str(e.exception))
 
     def test_a_saved_copy_with_another_ending_is_to_be_renamed(self):
         # A new name, as the refusal said, saved a first copy: the changes since the old one were never shown.

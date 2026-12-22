@@ -1291,6 +1291,25 @@ class TestBundleWords(Temp):
             self.assertIn(none, run("scan", self.put("t.exe", make(b"\0plain text\0")))[1], name)
             self.assertIn(only, run("scan", self.put("t.exe", make(web)))[1], name)
 
+    def test_a_dotnet_launcher_says_where_its_code_is(self):
+        # Its code is in the .dll beside it, so a plain "none found" said too much.
+        marker = bytes(8) + scan.DOTNET_BUNDLE
+        path = self.put("Tool.exe", mk.pe_file(extra=marker))
+        text = run("scan", path)[1]
+        self.assertIn("  network signs: none found in the launcher; the program's .NET code is in the .dll beside "
+                      "it\n", text)
+        self.assertIn("  how sure: .NET app launcher: the program's .NET code is in the .dll beside it, so scan that "
+                      "too; ", text)
+        path = self.put("Tool.exe", mk.pe_file(extra=b"\0https://github.com/someone/sometool\0" + marker))
+        self.assertIn("  network signs: web addresses only in what could be read (often a home page or help link)\n",
+                      run("scan", path)[1])
+
+    def test_python_2s_own_modules_can_count_as_other_packages(self):
+        # A limit the README names: the list of Python's own modules is Python 3's.
+        data = bundle(modules=[("urllib2", b"x"), ("os", b"x")], pyver=27)
+        s = pyinst.summarize(data, pyinst.find(data))
+        self.assertEqual((s["other_packages"], s["stdlib_modules"]), ({"urllib2": 1}, 1))
+
     def test_modules_with_python_2_names_are_counted(self):
         def names(kind):
             return b"[\x01\0\0\0" + b"(\x02\0\0\0" + kind + struct.pack("<i", 10) + b"mytool.sub" + (
