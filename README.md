@@ -749,8 +749,8 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
 - `scan` checks only embedded signatures, and only on Windows. Windows' own files, signed through catalogs, show as not signed.
 - It doesn't download updates, and it doesn't turn plugins off for you.
 - `--log`, `-o` and `creations --saved` refuse a path that names a plugin, archive or program file, a folder, a name
-  with a colon (on Windows), or one of the input files; `--log` also refuses the other file the run writes. Give a new
-  `.txt`, `.log` or `.json` name instead.
+  with a colon (on Windows), or one of the input files; `--log` also refuses the other file the run writes, and with
+  `scan --compare` any place inside a folder being compared. Give a new `.txt`, `.log` or `.json` name instead.
 - A Windows long-path prefix (`\\?\`) is not treated as the same folder as the plain spelling, so the check that
   stops a write into the game folder can miss it.
 - On Linux, when two folders differ only in letter case (`Data/SFSE/Plugins` and `Data/sfse/Plugins`),

@@ -245,6 +245,8 @@ def check_output(args):
             why = "has the name of a plugin, archive or program, which a report never is"
         elif os.name == "nt" and ":" in os.path.splitdrive(path)[1]:
             why = "has a colon in the file name (Windows would write to a hidden stream)"
+        elif getattr(args, "compare", False) and any(os.path.isdir(p) and inside(path, p) for p in args.paths):
+            why = "is inside a folder being compared"
         else:
             for i in ([x for x in ins if x != path] if label == "--saved" else ins):
                 try:

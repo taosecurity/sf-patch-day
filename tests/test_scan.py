@@ -687,6 +687,20 @@ class TestCompare(Temp):
         rep = json.loads(run("scan", "--compare", "--json", a, b)[1])
         self.assertEqual(rep["changed"][0]["program"]["link_time"], {"old": 86400, "new": None})
 
+    def test_log_inside_a_compared_folder_is_refused(self):
+        kept = self.put(os.path.join("two", "docs", "readme.txt"), b"keep me")
+        self.put(os.path.join("one", "readme.txt"), b"x")
+        one, two = os.path.join(self.tmp, "one"), os.path.join(self.tmp, "two")
+        for log in (kept, os.path.join(two, "new.txt")):
+            code, text = run("scan", "--compare", one, two, "--log", log)
+            self.assertEqual(code, 3)
+            self.assertIn("is inside a folder being compared", text)
+        with open(kept, "rb") as f:
+            self.assertEqual(f.read(), b"keep me")
+        self.assertEqual(os.listdir(two), ["docs"])
+        code, text = run("scan", "--compare", one, two, "--log", os.path.join(self.tmp, "log.txt"))
+        self.assertEqual(code, 0)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
