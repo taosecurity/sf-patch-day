@@ -125,6 +125,23 @@ def _entropy(data, start, size):
     counts = collections.Counter(sample)
     n = len(sample)
     return -sum(c / n * math.log2(c / n) for c in counts.values())
+# The start of the build-info block every Go program carries.
+GO_MARK = b"\xff Go buildinf:"
+
+
+def _is_go(p, data):
+    """True when the Go build-info marker sits where Go's linker puts it: 16-byte aligned in a writable data section
+    (a Windows program has no .go.buildinfo section). A program that only looks for the marker, such as a
+    binary-analysis tool, keeps it in read-only data."""
+    for _name, raw, rawsize, flags in p.section_info:
+        if flags & 0xA0000000 != 0x80000000:  # writable and not executable
+            continue
+        i = data.find(GO_MARK, raw, raw + rawsize)
+        while i >= 0:
+            if (i - raw) % 16 == 0:
+                return True
+            i = data.find(GO_MARK, i + 1, raw + rawsize)
+    return False
 
 
 def built_with(p, data, overlay):
@@ -152,7 +169,7 @@ def built_with(p, data, overlay):
         out.append(("7z_sfx", "self-extracting 7-Zip archive: the files inside weren't read"))
     elif bytes(data[overlay:overlay + 4]) == b"PK\x03\x04":
         out.append(("zip_sfx", "has a zip archive appended: the files inside weren't read"))
-    if data.find(b"\xff Go buildinf:") >= 0:
+    if _is_go(p, data):
         out.append(("go", "built with Go: it carries its own network code, so network use needn't show in the "
                           "imports"))
     high = []

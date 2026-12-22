@@ -263,13 +263,26 @@ class TestScanReport(Temp):
     def test_packers_and_installers(self):
         packed = mk.set_section(mk.pe_file(extra=os.urandom(16384)), name=b"UPX1", flags=0x60000020)
         nsis = mk.pe_file() + b"\0\0\0\0\xef\xbe\xad\xdeNullsoftInst" + bytes(100)
-        go = mk.pe_file(extra=b"\xff Go buildinf:" + bytes(16))
+        go = mk.set_section(mk.pe_file(extra=b"\xff Go buildinf:" + bytes(16)), name=b".data", flags=0xC0000040)
         for name, data, key in (("p.exe", packed, "upx"), ("n.exe", nsis, "nsis"), ("g.exe", go, "go")):
             f = self.scan_json(self.put(name, data))[1]["files"][0]
             self.assertIn(key, [b["key"] for b in f["built_with"]], name)
         f = self.scan_json(os.path.join(self.tmp, "p.exe"))[1]["files"][0]
         self.assertIn("packed", [b["key"] for b in f["built_with"]])
         self.assertIn("packed:", " ".join(f["how_sure"]))
+
+    def test_go_marker_outside_writable_data_is_not_go(self):
+        mark = b"\xff Go buildinf:" + bytes(16)
+        cases = {"constant.exe": mk.set_section(mk.pe_file(extra=mark), flags=0x40000040),       # read-only data
+                 "code.exe": mk.set_section(mk.pe_file(extra=mark), name=b".text", flags=0x60000020),
+                 "unaligned.exe": mk.set_section(mk.pe_file(extra=b"abc" + mark), flags=0xC0000040)}
+        for name, data in cases.items():
+            f = self.scan_json(self.put(name, data))[1]["files"][0]
+            self.assertNotIn("go", [b["key"] for b in f["built_with"]], name)
+        later = mk.set_section(mk.pe_file(extra=b"abc" + mark + bytes(15) + mark), flags=0xC0000040)
+        self.assertEqual((later.find(mark, later.find(mark) + 1) - 0x400) % 16, 0)  # the second copy is aligned
+        f = self.scan_json(self.put("later.exe", later))[1]["files"][0]
+        self.assertIn("go", [b["key"] for b in f["built_with"]])
 
     def test_sfse_plugin_named(self):
         path = self.put("plugin.dll", mk.sfse_plugin(exports=[b"SFSEPlugin_Load"]))
