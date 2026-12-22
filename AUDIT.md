@@ -1,5 +1,26 @@
 # sf-patch-day: audits
 
+## Release review of 0.9.1 (2026-12-22)
+
+Range v0.9.0..2e195fe (public repo): output names have one short list of accepted endings, `drift check` gives a `SKIP` or `GONE` for records that an update removed or marked as deleted, and `scan` says when its network line covers only a part of a program. Four rounds of `/code-review high`, with minor findings and ones older than the change included, and one of `/security-review`; the last round of each was clean on 2e195fe. The code review rounds had 31 findings in all, some of them repeats, and 10 were blocking.
+
+- Before the reviews, a bug hunt on real programs found one problem, fixed in 8f7b0fd: `scan` said that nothing else points to network use for a program that it had read only in part.
+- Code review round 1, on 8f7b0fd: 8 findings, 5 blocking, fixed in 8205bfc. The refusal of an existing `creations --saved` copy with another ending gave advice that lost the comparison; `scan` said "none found" for installers and packed programs; it dropped Python 2 module names without a word; it listed `_compression` as another package; and the README said that `--log` is checked against the game folder, which it isn't.
+- Code review round 2, on 8205bfc: 10 findings, 4 blocking, fixed in 897d4e7. `drift check` said "no rebuild needed" when an update had marked a listed record as deleted; `scan` said "none found" for a .NET launcher, whose code is in another file; the refusal of a name such as `baseline-1.16.244` misled; and the README was wrong about the network line of a .NET single-file app.
+- Code review round 3, on 897d4e7: 6 findings, 1 blocking, fixed in 2e195fe. `scan` said "none found" for a PyInstaller program whose bundled DLLs and programs it lists but doesn't open.
+- Code review round 4, on 2e195fe: clean, 0 blocking of 7 findings.
+- Each code fix has a test that fails without it.
+- Security review round 1, on 2e195fe: clean, no findings. It was done by reading the code. A run on made-up files then confirmed two points: every ending that 0.9.0 refused is still refused with the file unchanged, and terminal control codes in a mods file or a bundled file's name are escaped in the report. The way sf-pex-tools is found and the permissions of the GitHub workflow didn't change.
+- Considered in the security review, and not a finding: a program made to hide something can give its own module the name of one that a newer Python added, such as `profiling`, and claim that Python version, so `scan` takes the module for Python's own. The same was already possible in 0.9.0 with any other name of Python's own.
+- Left unfixed because they don't block:
+  - `drift check`: a script or function that the snapshot looked for in vain, and that isn't there now, gets a `NOTE`, not a `SKIP`. The exit code is 1, and the line says to check the path.
+  - `drift init` lists a master's quest that the master marks as deleted. `snapshot` then says that it wasn't found.
+  - `scan`: an app's own script whose name starts with `pyi_rth_` isn't searched, and a script bundled as a data file is only listed. A .NET library that makes launchers can be called a launcher itself.
+  - `--log` replaces any file with an accepted ending or none that you name, other than the run's own inputs. The README says to give it a file in your own folder. `--help` doesn't list the accepted endings; the refusal and the README do.
+  - The mods file schema allows unknown keys at the top level. The tool names them in a `WARN` line.
+- Review receipts: written for every round, kept outside the repo.
+- After the reviewed commit only docs changed: the CHANGELOG date and this section.
+
 ## Release review of 0.9.0 (2026-12-22)
 
 Range v0.8.1..bc941af (public repo): more output names are refused, `scan` is faster and says more about a PyInstaller program's bundled files, `drift` names mods file keys it doesn't know, and `dlls` says LOCKED before a missing Address Library file. Six rounds of `/code-review high`, with minor findings and ones older than the change included, and one of `/security-review`; the last round of each was clean on bc941af. The code review rounds had 55 findings in all, some of them repeats, and 14 were blocking.
