@@ -328,7 +328,7 @@ def scan_one(item, full=False):
         if full:
             r["full"] = {"imports": sorted({f"{risk.clean(dll)}!{f}" for dll, funcs, _d in entries
                                             for f in funcs}),
-                         "exports": exports, "link_time": p.link_date()}
+                         "exports": exports, "link_time": p.link_date(), "modules": []}
         if r["risk"]["code_patching"]["note"] == risk.NOTE_PATCH:
             r["risk"]["code_patching"]["note"] = NOTE_PATCH
         cookie = pyinst.find(data, overlay)
@@ -338,6 +338,8 @@ def scan_one(item, full=False):
                 r["pyinstaller"] = pyinst.summarize(data, cookie, full)
                 # Dotted module names (webview.platforms.android) look like host names: left out of the hosts.
                 modules = r["pyinstaller"].pop("module_names")
+                if full:
+                    r["full"]["modules"] = modules
                 r["built_with"].append({"key": "pyinstaller", "text": f"PyInstaller (Python "
                                         f"{r['pyinstaller']['python']}): the app is Python code bundled inside, so "
                                         f"the native imports describe Python, not the app"})
@@ -528,6 +530,9 @@ def _finding_lists(r):
     b = r.get("pyinstaller") or {}
     for key, title in BUNDLE_KINDS:
         out[title] = list(b.get(key, []))
+    out["PyInstaller modules"] = r["full"]["modules"]
+    listed = {*b.get("entry_scripts", []), *b.get("binaries", [])}
+    out["PyInstaller other bundled files"] = [e["name"] for e in b.get("toc", []) if e["name"] not in listed]
     out["PyInstaller addresses and network names in its code"] = [
         f"{s['where']}: {x}" for s in b.get("code_signs", []) for x in s.get("urls", []) + s.get("names", [])]
     return out
@@ -564,8 +569,8 @@ def _run_together(a, b, findings):
 def _by_name_only(a, b):
     """A note when a bundled file could have changed without a finding, or nothing."""
     if a.get("pyinstaller") or b.get("pyinstaller"):
-        return ["the files bundled in a PyInstaller program are compared by name only, and its Python code only by the "
-                "addresses and network names in it, so a bundled file that changed under the same name isn't listed"]
+        return ["the files and modules bundled in a PyInstaller program are compared by name only, and its Python code "
+                "only by the addresses and network names in it, so one that changed under the same name isn't listed"]
     return []
 
 

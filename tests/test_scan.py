@@ -825,6 +825,19 @@ class TestCompare(Temp):
         self.assertIn("compared by name only", found[0])
         self.assertEqual(notes(mk.pe_file(extra=b"one"), mk.pe_file(extra=b"two")), [])
 
+    def test_every_bundled_name_is_compared(self):
+        def findings(old, new):
+            a, b = self.zip("a.zip", {"t.exe": old}), self.zip("b.zip", {"t.exe": new})
+            return json.loads(run("scan", "--compare", "--json", a, b)[1])["changed"][0]["program"]["findings"]
+
+        old = pyi_program(b"x", [("mytool.main", b"x"), ("json", b"x")])
+        new = pyi_program(b"x", [("mytool.main", b"x"), ("mytool.updater", b"x"), ("json", b"x"), ("wave", b"x")],
+                          [("x", "data/helper.exe", b"MZ", True), ("s", "pyi_rth_extra", b"x", True)])
+        want = {"PyInstaller modules": ["mytool.updater", "wave"],
+                "PyInstaller other bundled files": ["data/helper.exe", "pyi_rth_extra"]}
+        self.assertEqual(findings(old, new), {k: {"added": v, "removed": []} for k, v in want.items()})
+        self.assertEqual(findings(new, old), {k: {"added": [], "removed": v} for k, v in want.items()})
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

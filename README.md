@@ -680,8 +680,8 @@ gives `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each w
 `imports`, `findings`, `how_sure` and `problems`), `unchanged`, `summary`, `problems` and `exit`. A program that holds
 no link date (most .NET DLLs and Go programs) shows `none`, and `null` in `--json`. Go and Rust programs store their
 texts back to back, so an address in one can end with the start of the next text, and the same address can be listed
-as both added and removed; a NOTE says so. The files bundled in a PyInstaller program are compared by name only, so
-one that changed under the same name isn't listed; a NOTE says that too. Exit 0 when every file
+as both added and removed; a NOTE says so. The files and modules bundled in a PyInstaller program are compared by name
+only, so one that changed under the same name isn't listed; a NOTE says that too. Exit 0 when every file
 was read, 3 otherwise, or when there was nothing to compare; differences don't change the exit code. A large program
 takes a while (about a minute to compare two releases of a 51 MB one).
 
