@@ -40,6 +40,16 @@ IP = re.compile(rb"(?<![0-9.])((?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?:\.(?:25[0
 # (console.info), so they're left out.
 HOST = re.compile(rb"(?<![A-Za-z0-9._/@-])((?:[a-z0-9][a-z0-9-]{0,62}\.)+(?:com|net|org|io|dev|gg|xyz|cloud|ru|cn|"
                   rb"de|uk))(?![A-Za-z0-9.-])")
+# The same two in UTF-16, where a zero byte follows each character. Plain text right before a match ends in one zero
+# byte too ("text\0"): its last character never starts a match, and never stops the one after it. A version resource
+# names the program's version in UTF-16 ("FileVersion", zero bytes, 2.14.1.77): not an address.
+IP_W = re.compile(rb"(?=[0-9]\0)(?<![ -~]{2})(?:(?<![0-9.]\0)|(?<=[ -~]{2}[0-9.]\0))"
+                  rb"(?<!V\0e\0r\0s\0i\0o\0n\0\0\0)(?<!V\0e\0r\0s\0i\0o\0n\0\0\0\0\0)"
+                  rb"((?:2\x005\0[0-5]\0|2\0[0-4]\0[0-9]\0|(?:1\0)?(?:[0-9]\0)?[0-9]\0)"
+                  rb"(?:\.\0(?:2\x005\0[0-5]\0|2\0[0-4]\0[0-9]\0|(?:1\0)?(?:[0-9]\0)?[0-9]\0)){3})(?![0-9.]\0)")
+HOST_W = re.compile(rb"(?=[a-z0-9]\0)(?<![ -~]{2})(?:(?<![A-Za-z0-9._/@-]\0)|(?<=[ -~]{2}[A-Za-z0-9._/@-]\0))"
+                    rb"((?:[a-z0-9]\0(?:[a-z0-9-]\0){0,62}\.\0)+(?:c\0o\0m\0|n\0e\0t\0|o\0r\0g\0|i\0o\0|d\0e\0v\0|"
+                    rb"g\0g\0|x\0y\0z\0|c\0l\0o\0u\0d\0|r\0u\0|c\0n\0|d\0e\0|u\0k\0))(?![A-Za-z0-9.-]\0)")
 # Certificate, schema and license sites: a program names them without going online. Matched on the real host name
 # only (the host itself or one of its subdomains), never on text elsewhere in the address.
 HARMLESS_HOSTS = ("w3.org", "schemas.microsoft.com", "schemas.openxmlformats.org", "ns.adobe.com", "purl.org",
@@ -284,9 +294,17 @@ def text_signs(data, imports, is_dotnet, skip=None, modules=(), full=False):
                                        _find(URL_W, data, ranges, True, most, harmless)))[:most]
     url_hosts = set() if full else {_host(u) for u in urls + harmless_urls}
     mods = _dotted_prefixes(modules)
-    hosts = _find(HOST, data, ranges, limit=most,
-                  keep=lambda h: h not in url_hosts and not harmless(h) and h not in mods)
-    ips = _find(IP, data, ranges, limit=most, keep=lambda i: not _version_like(i))
+
+    def real_host(h):
+        return h not in url_hosts and not harmless(h) and h not in mods
+
+    def real_ip(i):
+        return not _version_like(i)
+
+    hosts = list(dict.fromkeys(_find(HOST, data, ranges, False, most, real_host) +
+                               _find(HOST_W, data, ranges, True, most, real_host)))[:most]
+    ips = list(dict.fromkeys(_find(IP, data, ranges, False, most, real_ip) +
+                             _find(IP_W, data, ranges, True, most, real_ip)))[:most]
     imported = {dll for dll, _f, _d in imports} | {f.lower() for _d, funcs, _x in imports for f in funcs}
     named = [n for n in dict.fromkeys(m.group(1).decode("ascii") for m in _matches(NET_TEXT, data, ranges))
              if n.lower() not in imported and n.lower().removesuffix(".dll") + ".dll" not in imported]

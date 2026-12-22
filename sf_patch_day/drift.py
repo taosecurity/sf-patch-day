@@ -8,7 +8,7 @@ master's scripts it replaces with its own copy.
 `snapshot` writes a baseline of those facts; `check` compares the installed masters with the baseline.
 
 The baseline holds only file sizes, hashes, FormIDs, stage numbers, condition counts and function names with
-their argument counts, and the hashes and sizes of replaced scripts. It never holds record contents or script code.
+their argument counts, and the hashes of replaced scripts. It never holds record contents or script code.
 """
 import datetime
 import hashlib
@@ -382,6 +382,46 @@ def compare_replaced(name, spec, users, was_all, now_all):
     return lines
 
 
+def compare_functions(spec, b, cur_funcs):
+    """compare()'s lines for the master script functions the mod calls. b is the master's baseline entry ({} when it
+    has none). A function the baseline doesn't hold is a SKIP, like a replaced script: an update since the snapshot
+    may have changed it, and a new baseline would hide that."""
+    if cur_funcs is None:
+        return []  # skipped (reported by compare) or none asked for
+    lines, was_funcs = [], _by_key(b.get("functions"))
+    missing = ("the snapshot ran without sf-pex-tools" if b.get("functions_skipped") else
+               "added to the mods file after the snapshot, or not found then")
+    for script, names in (spec.get("functions") or {}).items():
+        was_script = was_funcs.get(_key(script))
+        was = {k.lower(): v for k, v in (was_script or {}).items()}
+        cur = cur_funcs.get(script)
+        if cur is None:
+            if was_script is None:
+                lines.append((NOTE, f"  {script}: not in {spec['ba2']} now or in the baseline (check the path)"))
+            else:
+                lines.append((ACTION, f"  {script}: script GONE from {spec['ba2']}"))
+            continue
+        new = []
+        for fname in names:
+            old = was.get(fname.lower())
+            if fname not in cur:
+                if old is not None:
+                    lines.append((ACTION, f"  {script}: function {fname}() is GONE (called by name)"))
+                else:
+                    lines.append((NOTE, f"  {script}: function {fname}() not found now or in the baseline (check "
+                                        f"the name; inherited functions and functions inside states aren't "
+                                        f"listed)"))
+            elif old is None:
+                new.append(f"{fname}()")
+            elif cur[fname] != old:
+                lines.append((ACTION, f"  {script}: {fname}() now takes {cur[fname]} arguments (was {old})"))
+        if new:
+            lines.append((SKIP, f"  {script}: {', '.join(new)} not compared: not in the baseline ({missing}). An update "
+                                f"since the snapshot may have changed the arguments: compare each function with the "
+                                f"calls in your scripts by hand before you run snapshot --force"))
+    return lines
+
+
 def compare(base, now, mods):
     """[(level, text)]. ACTION = something the mod uses changed (rebuild); NOTE = changed, not used; SKIP = a check
     that couldn't run; OK = unchanged. Names are matched without regard to case, as the game does, so fixing a
@@ -391,14 +431,15 @@ def compare(base, now, mods):
     for name, spec in mods["masters"].items():
         users = ", ".join(spec.get("used_by", [])) or mods.get("mod") or "your mod"
         b, n = bm.get(_key(name)), now["masters"][name]
+        if n.get("functions_skipped"):
+            lines.append((SKIP, f"{name}: function checks skipped: {n['functions_skipped']}"))
         if b is None:
             lines.append((NOTE, f"{name}: not in the baseline (added to the mods file after the snapshot; {RESNAPSHOT})"))
             if spec.get("replaces"):
                 lines += compare_replaced(name, spec, users, None, None)
+            lines += compare_functions(spec, {}, n.get("functions"))
             continue
         base_records = _by_key(b.get("records"))
-        if n.get("functions_skipped"):
-            lines.append((SKIP, f"{name}: function checks skipped: {n['functions_skipped']}"))
         if n.get("replaces_skipped"):
             lines.append((SKIP, f"{name}: replaced-script checks skipped: {n['replaces_skipped']}"))
         same = b["sha256"] == n["sha256"]
@@ -449,36 +490,7 @@ def compare(base, now, mods):
                 lines.append((NOTE, f"  {edid}: record changed ({who}: review){extra}"))
         if n.get("replaces") is not None:  # like functions: compared even when the plugin is the same
             lines += compare_replaced(name, spec, users, b.get("replaces"), n["replaces"])
-        cur_funcs = n.get("functions")
-        if cur_funcs is None:
-            continue  # skipped (reported above) or none asked for
-        was_funcs = b.get("functions")
-        if was_funcs is None and spec.get("functions"):
-            lines.append((NOTE, f"  {name}: no function baseline (snapshot ran without sf-pex-tools); {RESNAPSHOT}, "
-                                f"with sf-pex-tools installed"))
-            continue
-        was_funcs = _by_key(was_funcs)
-        for script, names in (spec.get("functions") or {}).items():
-            was_script = was_funcs.get(_key(script))
-            was = {k.lower(): v for k, v in (was_script or {}).items()}
-            cur = cur_funcs.get(script)
-            if cur is None:
-                if was_script is None:
-                    lines.append((NOTE, f"  {script}: not in {spec['ba2']} now or in the baseline (check the path)"))
-                else:
-                    lines.append((ACTION, f"  {script}: script GONE from {spec['ba2']}"))
-                continue
-            for fname in names:
-                old = was.get(fname.lower())
-                if fname not in cur:
-                    if old is not None:
-                        lines.append((ACTION, f"  {script}: function {fname}() is GONE (called by name)"))
-                    else:
-                        lines.append((NOTE, f"  {script}: function {fname}() not found now or in the baseline (check "
-                                            f"the name; inherited functions and functions inside states aren't "
-                                            f"listed)"))
-                elif old is not None and cur[fname] != old:
-                    lines.append((ACTION, f"  {script}: {fname}() now takes {cur[fname]} arguments (was {old})"))
+        lines += compare_functions(spec, b, n.get("functions"))
     return lines
 
 

@@ -502,6 +502,77 @@ class TestScanReport(Temp):
         self.assertIn("[scan] q.exe:", text)
 
 
+def wide(text):
+    return text.encode("utf-16-le")
+
+
+class TestWideHostsAndAddresses(Temp):
+    """(0.8.1) Bare host names and IP addresses stored as UTF-16, as .NET stores its text, follow the same rules as
+    the ones in plain text."""
+
+    def text(self, extra, name="w.exe"):
+        return self.scan_json(self.put(name, mk.pe_file(imports=PLAIN_IMPORTS, extra=extra)))[1]["files"][0]["text"]
+
+    def net_strings(self, *texts):
+        """Texts as a .NET program keeps them: a length byte, the UTF-16 text, a flag byte, and the next one."""
+        return b"\0" + b"".join(bytes([len(t) * 2 + 1]) + wide(t) + b"\0" for t in texts) + b"\0"
+
+    def test_listed_and_counted_as_signs(self):
+        path = self.put("w.exe", mk.pe_file(imports=PLAIN_IMPORTS, extra=self.net_strings(
+            "api.mytool.org", "45.67.89.10")))
+        code, text = run("scan", path)
+        self.assertEqual(code, 0)
+        self.assertIn("host names (1): api.mytool.org\n", text)
+        self.assertIn("IP-address-like text (1): 45.67.89.10\n", text)
+        self.assertIn("network signs: web addresses, IP-address-like text", text)
+
+    def test_right_after_other_text(self):
+        # Plain text ends in one zero byte, so its last letter and that byte look like a UTF-16 letter.
+        t = self.text(b"\0some text\0" + wide("api.mytool.org") + b"\0\0" +
+                      b"\0level 42\0" + wide("45.67.89.10") + b"\0\0")
+        self.assertEqual((t["hosts"], t["ips"]), (["api.mytool.org"], ["45.67.89.10"]))
+
+    def test_same_filters_as_plain_text(self):
+        texts = ["www.w3.org", "Api.mytool.org", "me@mail.mytool.org", "api.mytool.organic", "console.info",
+                 "1.0.0.0", "10.0.0.0", "255.255.255.255", "1.2.3.4.5", "1.2.3.400"]
+        for name, extra in (("plain.exe", b"\0" + b"\0".join(t.encode() for t in texts) + b"\0"),
+                            ("net.exe", self.net_strings(*texts)),
+                            ("native.exe", b"\0\0" + b"\0\0".join(wide(t) for t in texts) + b"\0\0")):
+            with self.subTest(name):
+                t = self.text(extra, name)
+                self.assertEqual((t["hosts"], t["ips"]), ([], []))
+
+    def test_host_of_a_listed_address_and_both_forms_listed_once(self):
+        t = self.text(self.net_strings("https://c2.evil.ru/beacon", "c2.evil.ru", "api.mytool.org", "45.67.89.10") +
+                      b"\0api.mytool.org\0" + b"45.67.89.10\0")
+        self.assertEqual((t["hosts"], t["ips"]), (["api.mytool.org"], ["45.67.89.10"]))
+
+    def test_the_limit_covers_both_forms(self):
+        t = self.text(b"\0" + b"".join(b"a%d.mytool.org\0" % i for i in range(400)) +
+                      self.net_strings(*[f"b{i}.mytool.org" for i in range(400)]))
+        self.assertEqual(len(t["hosts"]), scan.MAX_FOUND)
+
+    def test_version_resource_is_not_an_address(self):
+        # Every Windows program's version resource names its version in UTF-16, padded to four bytes.
+        res = b"\0\0"
+        for key in ("FileVersion", "ProductVersion", "Assembly Version"):
+            entry = bytes(6) + wide(key) + b"\0\0"
+            res += entry + bytes(-len(entry) % 4) + wide("2.14.1.77") + b"\0\0\0\0"
+        self.assertEqual(self.text(res)["ips"], [])
+        self.assertEqual(self.text(res + wide("2.14.1.77") + b"\0\0")["ips"], ["2.14.1.77"])
+
+    def test_compare_reports_a_changed_server(self):
+        for side, host, ip in (("old", "api.mytool.org", "45.67.89.10"), ("new", "collect.other.org", "45.67.89.11")):
+            self.put(os.path.join(side, "tool.dll"),
+                     mk.pe_file(imports=PLAIN_IMPORTS, extra=self.net_strings(host, ip)))
+        code, text = run("scan", "--compare", os.path.join(self.tmp, "old"), os.path.join(self.tmp, "new"))
+        self.assertEqual(code, 0)
+        for line in ("host names added (1): collect.other.org", "host names removed (1): api.mytool.org",
+                     "IP-address-like text added (1): 45.67.89.11", "IP-address-like text removed (1): 45.67.89.10"):
+            self.assertIn(line, text)
+        self.assertNotIn("findings: the same", text)
+
+
 class TestCompare(Temp):
     def zip(self, name, files):
         path = os.path.join(self.tmp, name)

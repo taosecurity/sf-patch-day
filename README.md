@@ -21,7 +21,7 @@ give them away, changed, and the output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls
-sf-patch-day 0.8.0 dlls
+sf-patch-day 0.8.1 dlls
 Game version: 1.16.244 (read from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Starfield.exe)
 SFSE: 0.2.21 for this game version found (sfse_1_16_244.dll)
 Address Library: versionlib-1-16-244-0.bin found (C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\SFSE\Plugins)
@@ -103,13 +103,13 @@ needs Python 3.11 or newer.
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the
    installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type
    `python --version`. It should print a version number.
-2. Download `sf-patch-day-0.8.0.zip` and its `.sha256` file from the
+2. Download `sf-patch-day-0.8.1.zip` and its `.sha256` file from the
    [releases page](https://github.com/taosecurity/sf-patch-day/releases) and unzip the zip anywhere. If you want
-   to check the download, run `certutil -hashfile sf-patch-day-0.8.0.zip SHA256` (on Linux,
-   `sha256sum sf-patch-day-0.8.0.zip`) and compare the result with the `.sha256` file.
-3. The zip holds one folder, `sf-patch-day-0.8.0`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
+   to check the download, run `certutil -hashfile sf-patch-day-0.8.1.zip SHA256` (on Linux,
+   `sha256sum sf-patch-day-0.8.1.zip`) and compare the result with the `.sha256` file.
+3. The zip holds one folder, `sf-patch-day-0.8.1`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
    Command Prompt window opens in that folder, ready for the commands in this README.
-4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.8.0`.
+4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.8.1`.
 
 `.\sf-patch-day.cmd` works in both Command Prompt and PowerShell. It only starts `python -I sf-patch-day.py` with the
 options you give it, so on Linux type `python3 -I sf-patch-day.py` instead. To check the install
@@ -182,7 +182,7 @@ author names changed, output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls --game-version 1.16.250
-sf-patch-day 0.8.0 dlls
+sf-patch-day 0.8.1 dlls
 Game version: 1.16.250 (given with --game-version)
 SFSE: NOT FOUND for this game version (sfse_1_16_250.dll is missing). Every SFSE plugin waits for an SFSE update from its authors.
 Address Library: versionlib-1-16-250-0.bin NOT FOUND in the folders checked (plugins that use it wait for its update)
@@ -408,8 +408,8 @@ Each line of a `check` report starts with a level:
   moved, a script function is gone or takes a different number of arguments, or a master script your mod replaces
   changed, is new or is gone. Rebuild, and retest. The last line
   then reads `RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)`.
-- `SKIP`: a check couldn't run (function and replaced-script checks without sf-pex-tools, or a replaced script the
-  baseline doesn't hold).
+- `SKIP`: a check couldn't run (function and replaced-script checks without sf-pex-tools, or a function or replaced
+  script the baseline doesn't hold).
 
 Options:
 
@@ -420,8 +420,14 @@ Options:
   `sf-pex-tools` folder next to its own.
 - `--json`: print the `check` report as JSON.
 - `--force`: let `init` and `snapshot` overwrite their files. Take a new baseline only after you rebuild your mod,
-  never instead of `check`.
+  never instead of `check`, and read the next paragraph first if `check` named something it didn't compare.
 - `--verbose`, `--log <file>`: write a troubleshooting log.
+
+A function you add to `functions` after the snapshot isn't in the baseline, so `check` prints `SKIP` (exit 1), names
+it and doesn't compare it. The same goes for the functions of a master you add, and for a baseline taken without
+sf-pex-tools. An update since the snapshot may have changed a function's arguments, and a new baseline would hide
+that. So compare each named function with the calls in your scripts by hand first, rebuild if you need to, and then
+run `snapshot --force`.
 
 Names are matched the way the game matches them: Editor IDs, script paths and function names ignore case, and
 record types are read in upper case. A record, stage, script or function that is missing now and was also missing
@@ -645,7 +651,7 @@ reads files, folders and zips; in folders and zips it reads every `.exe` and `.d
 
 ```
 > .\sf-patch-day.cmd scan "D:\Downloads\SomeTool\SomeTool.exe"
-sf-patch-day 0.8.0 scan
+sf-patch-day 0.8.1 scan
 Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
 
 == SomeTool.exe
@@ -683,7 +689,8 @@ What each line means:
 - **imports:** each imported DLL with its number of functions, and the same `risk evidence` line as `dlls`
   (network, process launch, runtime DLL loading and code patching).
 - **web addresses, host names, IP-address-like text:** found in the file's text (plain and UTF-16). Version
-  numbers that look like addresses (1.0.0.0) are left out. Certificate, schema and license addresses are counted
+  numbers that look like addresses (1.0.0.0) are left out, and so is UTF-16 address-like text right after a name that
+  ends in "Version" (the entries of a program's version resource). Certificate, schema and license addresses are counted
   as "usually harmless" and not listed (add `--show-strings` to see them). Addresses inside the signature itself
   are skipped.
 - **network names in its text but not in its imports:** network DLL or function names written in the file but
@@ -710,7 +717,7 @@ our tools, with the names changed and the output shortened:
 
 ```
 > .\sf-patch-day.cmd scan --compare SomeTool-1.0.0.zip SomeTool-1.0.1.zip
-sf-patch-day 0.8.0 scan --compare
+sf-patch-day 0.8.1 scan --compare
 Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
 old: SomeTool-1.0.0.zip
 new: SomeTool-1.0.1.zip
@@ -770,7 +777,7 @@ folders and shows them only to programs it starts:
 | Code | dlls | drift check |
 |---|---|---|
 | 0 | Every plugin checked works. | No change. |
-| 1 | Some plugins need Address Library (even if SFSE would then refuse them too), may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped; or a WARN about copies of a file. |
+| 1 | Some plugins need Address Library (even if SFSE would then refuse them too), may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped (such as for a function or replaced script the baseline doesn't hold); or a WARN about copies of a file. |
 | 2 | SFSE refuses at least one plugin (LOCKED), or the install is Game Pass and an SFSE plugin was checked (SFSE doesn't run there; with no plugin checked, Game Pass alone gives 0). | Rebuild: something your mod uses changed. |
 | 3 | A file couldn't be read, or the command was wrong. | A file couldn't be read, or the command was wrong. |
 

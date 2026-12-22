@@ -1597,6 +1597,113 @@ class TestDriftFunctions(Temp):
 
 
 @unittest.skipIf(TOOLS is None, "sf-pex-tools not found (set SF_PEX_TOOLS)")
+class TestDriftNewFunctions(Temp):
+    """(0.8.1) A function added to the mods file after the snapshot isn't in the baseline: check names it, says it
+    wasn't compared and doesn't exit 0. Before, it said nothing about it."""
+    API, EXTRA = "scripts/TM/Api.pex", "scripts/TM/Extra.pex"
+
+    def setUp(self):
+        super().setUp()
+        self.data, self.mods, self.base = self.p("Data"), self.p("mods.json"), self.p("base.json")
+        write(os.path.join(self.data, "TestMaster.esm"), master_esm())
+
+    def archive(self, count):
+        """The master's scripts, with GiveReward and Pay taking `count` arguments."""
+        args = [(f"a{i}", "Int") for i in range(count)]
+        write(os.path.join(self.data, "TestMaster - Main.ba2"), mk.ba2([
+            (self.API, mk.pex("TM:Api", "ScriptObject", functions=[("Ping", [], [], []), ("GiveReward", args, [], [])])),
+            (self.EXTRA, mk.pex("TM:Extra", "ScriptObject", functions=[("Pay", args, [], [])]))]))
+
+    def list_functions(self, funcs):
+        spec = {"records": []}
+        if funcs:
+            spec.update(ba2="TestMaster - Main.ba2", functions=funcs)
+        with open(self.mods, "w", encoding="utf-8") as f:
+            json.dump({"mod": "MyMod.esm", "masters": {"TestMaster.esm": spec}}, f)
+
+    def check_after(self, before, after):
+        """Snapshot with `before` listed, list `after`, let an update change GiveReward and Pay, then check."""
+        self.archive(1)
+        self.list_functions(before)
+        code, out = run("drift", "snapshot", "--mods", self.mods, "-o", self.base, "--data", self.data,
+                        "--pex-tools", TOOLS.folder)
+        self.assertEqual(code, 0, out)
+        self.archive(3)
+        self.list_functions(after)
+        return self.check()
+
+    def check(self):
+        return run("drift", "check", "--mods", self.mods, "--baseline", self.base, "--data", self.data,
+                   "--pex-tools", TOOLS.folder)
+
+    def assert_skipped(self, code, out, script, names):
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"SKIP     {script}: {names} not compared: not in the baseline", out)
+        self.assertEqual(out.count("not compared"), 1, out)
+        self.assertIn("by hand before you run snapshot --force", out)
+        self.assertIn("RESULT: no rebuild found, but some checks were skipped", out)
+
+    def test_new_function_in_a_script_the_baseline_holds(self):
+        code, out = self.check_after({self.API: ["Ping"]}, {self.API: ["Ping", "GiveReward"]})
+        self.assert_skipped(code, out, self.API, "GiveReward()")
+
+    def test_new_function_in_a_script_the_baseline_doesnt_hold(self):
+        code, out = self.check_after({self.API: ["Ping"]}, {self.API: ["Ping"], self.EXTRA: ["Pay"]})
+        self.assert_skipped(code, out, self.EXTRA, "Pay()")
+
+    def test_first_functions_of_a_master(self):
+        code, out = self.check_after({}, {self.API: ["Ping", "GiveReward"]})
+        self.assert_skipped(code, out, self.API, "Ping(), GiveReward()")
+        self.assertNotIn("without sf-pex-tools", out)  # it ran with it
+
+    def test_functions_of_a_master_the_baseline_doesnt_hold(self):
+        self.check_after({}, {self.API: ["GiveReward"]})
+        with open(self.base, encoding="utf-8") as f:
+            b = json.load(f)
+        b["masters"] = {}
+        with open(self.base, "w", encoding="utf-8") as f:
+            json.dump(b, f)
+        code, out = self.check()
+        self.assert_skipped(code, out, self.API, "GiveReward()")
+
+    def test_script_the_snapshot_didnt_find(self):
+        # The baseline holds the script's name with nothing under it: it wasn't in the archive then.
+        self.check_after({self.EXTRA: ["Pay"]}, {self.EXTRA: ["Pay"]})
+        with open(self.base, encoding="utf-8") as f:
+            b = json.load(f)
+        b["masters"]["TestMaster.esm"]["functions"][self.EXTRA] = None
+        with open(self.base, "w", encoding="utf-8") as f:
+            json.dump(b, f)
+        code, out = self.check()
+        self.assert_skipped(code, out, self.EXTRA, "Pay()")
+
+    def test_snapshot_without_pex_tools(self):
+        from unittest import mock
+        self.archive(1)
+        self.list_functions({self.API: ["Ping"]})
+        with mock.patch.object(pextools, "find", return_value=(None, "sf-pex-tools not found")):
+            code, out = run("drift", "snapshot", "--mods", self.mods, "-o", self.base, "--data", self.data)
+        self.assertEqual(code, 0, out)
+        code, out = self.check()
+        self.assert_skipped(code, out, self.API, "Ping()")
+        self.assertIn("the snapshot ran without sf-pex-tools", out)
+
+    def test_functions_the_baseline_holds_are_compared_as_before(self):
+        both = {self.API: ["Ping", "GiveReward"]}
+        code, out = self.check_after(both, both)
+        self.assertEqual(code, 2, out)
+        self.assertIn("GiveReward() now takes 3 arguments (was 1)", out)
+        self.assertNotIn("not compared", out)
+
+    def test_a_changed_function_beside_a_new_one(self):
+        both = {self.API: ["Ping", "GiveReward"]}
+        code, out = self.check_after(both, dict(both, **{self.EXTRA: ["Pay"]}))
+        self.assertEqual(code, 2, out)
+        self.assertIn("GiveReward() now takes 3 arguments (was 1)", out)
+        self.assertIn(f"SKIP     {self.EXTRA}: Pay() not compared", out)
+
+
+@unittest.skipIf(TOOLS is None, "sf-pex-tools not found (set SF_PEX_TOOLS)")
 class TestDriftReplacedScripts(Temp):
     """A master script the mod ships its own copy of: init lists it, snapshot keeps the hash of the master's own copy
     and check reports when an update changed that copy (0.8.0)."""
@@ -3119,6 +3226,27 @@ class TestColonOnlyOnWindows(Temp):
         with mock.patch.object(cli.os, "name", "nt"):
             with self.assertRaises(cli.drift.DriftError):
                 cli.check_output(args)
+
+
+class TestProgramIsNeverAnOutput(Temp):
+    """(0.8.1) --log, -o and creations --saved refuse a program's name, and the program stays as it was."""
+
+    def test_exe_names(self):
+        mods, cat = self.p("mods.json"), self.p("game", "ContentCatalog.txt")
+        write(mods, b'{"masters": {}}')
+        write(cat, mk.catalog({"a": mk.creation("Example Hats")}))
+        for name in ("tool.exe", "TOOL2.EXE"):
+            path = self.p("tools", name)
+            write(path, mk.pe_file())
+            for argv in (["scan", self.p("tools"), "--log", path],
+                         ["drift", "snapshot", "--mods", mods, "-o", path, "--force"],
+                         ["creations", "--catalog", cat, "--saved", path]):
+                with self.subTest(f"{argv[0]} {name}"):
+                    code, text = run(*argv)
+                    self.assertEqual(code, 3, text)
+                    self.assertIn("has the name of a plugin, archive or program", text)
+                    with open(path, "rb") as f:
+                        self.assertEqual(f.read(), mk.pe_file())
 
 
 class TestSavedIsCheckedLikeAnOutput(Temp):

@@ -212,7 +212,7 @@ def refuse_game_folder(out, data):
 
 
 NOT_FOR_OUTPUT = (".esm", ".esp", ".esl", ".ba2", ".zip", ".7z", ".rar", ".strings", ".dlstrings", ".ilstrings",
-                  ".pex", ".psc", ".dll")
+                  ".pex", ".psc", ".dll", ".exe")
 INPUT_OPTIONS = ("catalog", "saved", "mods", "baseline", "plugin")
 
 
@@ -227,8 +227,8 @@ def _same_target(a, b):
 
 
 def check_output(args):
-    """Refuses a --log, -o/--out or creations --saved path that would destroy something: a game or mod file name (.esm, .ba2, .dll and
-    the like), a folder, on Windows a file-stream name (a colon in the name), or a file that is also one of the run's
+    """Refuses a --log, -o/--out or creations --saved path that would destroy something: a game, mod or program file name (.esm, .ba2,
+    .dll, .exe and the like), a folder, on Windows a file-stream name (a colon in the name), or a file that is also one of the run's
     inputs (the same file in other letter case, through a .. segment, a trailing dot, or a link). Nothing is written
     first."""
     ins = [getattr(args, n) for n in INPUT_OPTIONS if isinstance(getattr(args, n, None), str)]
