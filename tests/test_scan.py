@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import io
 import json
+import marshal
 import os
 import shutil
 import struct
@@ -513,6 +514,7 @@ class TestScanReport(Temp):
         code, out = run("scan", "--help")
         self.assertEqual(code, 0)
         self.assertIn("Evidence, not a verdict", out)
+        self.assertIn("app's own scripts and the other packages bundled with it", " ".join(out.split()))
 
     def test_log_written(self):
         path = self.put("q.exe", mk.pe_file(imports=PLAIN_IMPORTS))
@@ -892,6 +894,30 @@ class TestCompare(Temp):
         text = run("scan", path)[1]
         self.assertIn("network signs: none found", text)
         self.assertNotIn("in other bundled packages", text)
+
+    def test_a_plain_word_is_not_a_network_name(self):
+        # (0.9.0) "This function requests a copy" in a library's documentation text was a network sign.
+        plain = '"""This function requests a copy, or opens a socket. It requests.\n\nMore."""\nx = 1\n'
+        for source, names in ((plain, []),
+                              ("import requests\nrequests.get(u)\n", ["requests"]),
+                              ("from requests.adapters import HTTPAdapter\n", ["requests"]),
+                              ("import socket as s\n", ["socket"]),
+                              ("x = 'code: import websocket; go()'\n", ["websocket"]),
+                              ("x = 'code: from requests import get'\n", ["requests"])):
+            blob = marshal.dumps(compile(source, "x.py", "exec"))
+            self.assertEqual(pyinst._strings_info(blob), ([], names), source)
+        blob = marshal.dumps(compile(plain, "x.py", "exec"))
+        text = run("scan", self.put("t.exe", pyi_program(blob, [("mytool.main", blob)])))[1]
+        self.assertIn("network signs: none found", text)
+
+    def test_an_app_module_named_like_a_removed_python_module(self):
+        # (0.9.0) An app's own parser.py was taken for the module that Python 3.10 removed, and never searched.
+        for pyver, name, others in ((312, "parser", {"parser": 1}), (310, "parser", {"parser": 1}), (39, "parser", {}),
+                                    (312, "chunk", {}), (313, "chunk", {"chunk": 1}), (313, "json", {})):
+            data = mk.pe_file() + mk.carchive([("s", "app", b"x", True), (
+                "z", "PYZ.pyz", mk.pyz([(name, b"\xda\x07urlopen")]), False)], pyver=pyver)
+            s = pyinst.summarize(data, pyinst.find(data))
+            self.assertEqual((s["other_packages"], len(s["code_signs"])), (others, len(others)), (pyver, name))
 
     def test_how_sure_says_when_a_module_could_not_be_read(self):
         # (0.9.0) Every module of an encrypted program "was searched".

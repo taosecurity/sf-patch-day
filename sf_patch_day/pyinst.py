@@ -41,10 +41,15 @@ NETWORK_MODULES = ("urllib.request", "http.client", "socket", "ssl", "ftplib", "
 # Names that network code uses, looked for in the strings of the app's own code: as a word of its own, or as a whole
 # short string (its type and its length come first), because the next item's type byte can be a letter.
 _NAMES = (b"urlopen", b"urlretrieve", b"HTTPSConnection", b"HTTPConnection", b"create_connection", b"getaddrinfo",
-          b"requests", b"urllib3", b"httpx", b"aiohttp", b"websocket", b"socket", b"webbrowser", b"api.github.com")
-NETWORK_NAMES = re.compile(rb"(?<![A-Za-z0-9_])(?:" + b"|".join(map(re.escape, _NAMES)) + rb")(?![A-Za-z0-9_])|" +
-                           b"|".join(rb"(?<=[zZ\xda\xfa]" + re.escape(bytes([len(n)])) + b")" + re.escape(n)
-                                     for n in _NAMES))
+          b"urllib3", b"httpx", b"aiohttp", b"webbrowser", b"api.github.com")
+# These are plain English words too ("this function requests a copy"), so inside a longer text they count only where
+# code would use them: "import requests", "from requests import", "requests.get".
+_WORDS = (b"requests", b"websocket", b"socket")
+NETWORK_NAMES = re.compile(
+    rb"(?<![A-Za-z0-9_])(?:" + b"|".join(map(re.escape, _NAMES)) + rb")(?![A-Za-z0-9_])|" +
+    rb"(?<=import )(?:" + b"|".join(_WORDS) + rb")(?![A-Za-z0-9_])|" +
+    rb"(?<![A-Za-z0-9_])(?:" + b"|".join(_WORDS) + rb")(?=\.[A-Za-z_]| import )|" +
+    b"|".join(rb"(?<=[zZ\xda\xfa]" + re.escape(bytes([len(n)])) + b")" + re.escape(n) for n in _NAMES + _WORDS))
 
 
 class BundleError(ValueError):
@@ -234,15 +239,24 @@ def read_pyz(blob):
 
 
 # ---- the summary ---------------------------------------------------------------------------------------------
-# The scanning Python's own list, plus modules that newer Pythons removed (a bundle built on an older Python still
-# carries them), plus PyInstaller's own.
-REMOVED_STDLIB = {"distutils", "asyncore", "asynchat", "imp", "smtpd", "aifc", "audioop", "cgi", "cgitb", "chunk",
-                  "crypt", "imghdr", "mailcap", "msilib", "nis", "nntplib", "ossaudiodev", "pipes", "sndhdr", "spwd",
-                  "sunau", "telnetlib", "uu", "xdrlib", "lib2to3", "_bootlocale", "binhex", "formatter",
-                  "parser", "symbol", "macpath", "dummy_threading", "_dummy_thread"}
-STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | REMOVED_STDLIB | {
+# Modules that Python removed, by the 3.x version that no longer has them. In a bundle of that version or a newer one,
+# a module with such a name (parser, for example) is the app's or a library's.
+REMOVED_STDLIB = {name: minor for minor, names in {
+    8: "macpath", 9: "dummy_threading _dummy_thread", 10: "parser symbol formatter _bootlocale", 11: "binhex",
+    12: "distutils asyncore asynchat imp smtpd",
+    13: "aifc audioop cgi cgitb chunk crypt imghdr mailcap msilib nis nntplib ossaudiodev pipes sndhdr spwd sunau "
+        "telnetlib uu xdrlib lib2to3"}.items() for name in names.split()}
+# The scanning Python's own list, plus PyInstaller's own modules.
+STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | {
     "__main__", "_pyi_rth_utils", "pyimod01_archive", "pyimod02_importers", "pyimod03_ctypes", "pyimod04_pywin32"}
 URL = re.compile(rb"(?:https?|ftp|wss?)://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{3,200}")
+
+
+def _is_stdlib(top, pyver):
+    """Whether a top-level module name is Python's (or PyInstaller's) own in a bundle of Python pyver ("3.12")."""
+    if top in REMOVED_STDLIB:
+        return tuple(map(int, pyver.split("."))) < (3, REMOVED_STDLIB[top])
+    return top in STDLIB
 
 
 SHORT_STR = {ord(c) | f for c in "zZ" for f in (0, 0x80)}
@@ -312,7 +326,7 @@ def summarize(data, cookie):
         out["network_modules"] += [n for n in NETWORK_MODULES if n in names and n not in out["network_modules"]]
         for name, pos, size in modules:
             top = name.split(".")[0]
-            if top in STDLIB:
+            if _is_stdlib(top, pyver):
                 out["stdlib_modules"] += 1
                 continue
             out["other_packages"][top] = out["other_packages"].get(top, 0) + 1

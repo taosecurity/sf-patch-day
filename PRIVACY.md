@@ -27,6 +27,8 @@ sf-patch-day runs on your own computer, offline. It collects no data and sends n
   archives your mods file names, and, for `fingerprint`, the masters of the plugin you name;
 - for `drift`: your mod's plugin, scripts and archives (`init`), the masters' script archives, and, for the
   replaced-script check, every archive named after that master (`<Master> - <name>.ba2`);
+- for `creations`: the game's Creations catalog (`ContentCatalog.txt`, in your local app data folder or, on Linux, in
+  the Proton folder of each Steam library, unless you name another with `--catalog`) and the saved earlier copy of it;
 - to find the game when you don't give `--game` or `--data`: Steam's location from the Windows registry
   (`SteamPath`, `InstallPath`), Steam's `libraryfolders.vdf`, and whether `<drive>:\XboxGames\Starfield\Content`
   exists on each drive.
@@ -35,6 +37,9 @@ sf-patch-day runs on your own computer, offline. It collects no data and sends n
 
 - `drift init` writes the mods file you name; `drift snapshot` writes the baseline you name. Both refuse to write
   inside the game folder.
+- `creations` writes a copy of the Creations catalog on its first run and with `--save`: to
+  `%LOCALAPPDATA%\sf-patch-day\ContentCatalog-saved.txt` (on Linux, `$XDG_STATE_HOME/sf-patch-day`), or to the file you
+  name with `--saved`. It makes that folder when it isn't there.
 - `--log <file>` writes a troubleshooting log to that file.
 
 Nothing else.

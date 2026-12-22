@@ -9,6 +9,7 @@
 - `scan --compare` says how many usually harmless addresses were added or removed. New JSON key `harmless_addresses`.
 - `scan` is much faster on a large program: 12 seconds instead of 61 for a 51 MB one, with both versions run at the same time on one PC.
 - A baseline now records which sf-pex-tools version took it. New JSON key `unreadable_count` under `pyinstaller`.
+- `PRIVACY.md` names the Creations catalog that `creations` reads and the copy of it that it saves.
 - The docs and the "not found" message name sf-pex-tools 0.4.0. Version 0.1.0 and newer still work.
 
 ### Changed
@@ -36,6 +37,8 @@ Made-up files. The mods file says `record` for `records`, the snapshot was taken
 - `drift init` didn't name replaced scripts in its messages on what to add to the mods file. Neither did the message that `snapshot` and `check` print for a mods file with an empty `masters`. 0.8.0 and 0.8.1 have this bug.
 - The `how sure` line of `scan` said that only the scripts and the module names of a PyInstaller program were read. The modules that aren't Python's or PyInstaller's own were searched for web addresses too, and the line says so now. It also says when some of them couldn't be read. 0.6.0, 0.7.0, 0.8.0 and 0.8.1 have this.
 - `scan` said "network signs: none found" for a PyInstaller program whose only web addresses were in its bundled packages, which is where the app's own code often is. It also left out the network names (such as `urlopen`) in those packages without saying so. Both count as network signs now, and the report names the packages. They can be libraries, so read those lines before you judge the app. 0.6.0, 0.7.0, 0.8.0 and 0.8.1 have this bug.
+- `scan` took the plain words "requests", "socket" and "websocket" in the text of a PyInstaller program's own scripts ("this function requests a copy") for network names, and gave a network sign for them. They count now only where code would use them, such as `import requests` or `requests.get`. 0.6.0, 0.7.0, 0.8.0 and 0.8.1 have this bug.
+- `scan` took an app's own module in a PyInstaller program for Python's when it has the name of a module that Python removed, such as `parser` (removed in 3.10) or `chunk` (removed in 3.13), and didn't search it. It now goes by the Python version of the program. 0.6.0, 0.7.0, 0.8.0 and 0.8.1 have this bug.
 - `scan --compare` said "findings: the same" when usually harmless addresses had changed, without saying so. 0.8.0 and 0.8.1 have this.
 - `scan` could miss a host name or address in a Windows string table, or show a host name, IP address or web address with an extra character. 0.8.1 has this bug. 0.6.0, 0.7.0 and 0.8.0 show the extra character on web addresses too.
 

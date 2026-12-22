@@ -727,7 +727,9 @@ What each line means:
 - **PyInstaller bundle:** the Python version, the app's entry scripts, the other packages bundled (libraries, or
   the app's own code), the network modules bundled (`urllib.request`, `socket` and others; bundled isn't proof
   they're used), web addresses and network names found in the app's own scripts, and how many web addresses and
-  which network names the other packages hold (add `--show-strings` to see them by module). Add `--list-bundle` to list everything bundled. `scan` reads only the app's entry scripts, the module archive and
+  which network names the other packages hold (add `--show-strings` to see them by module). `requests`, `socket` and
+  `websocket` are also plain words, so in a longer text they count only where code would use them, such as
+  `import requests` or `requests.get`. Add `--list-bundle` to list everything bundled. `scan` reads only the app's entry scripts, the module archive and
   the modules in it that aren't Python's or PyInstaller's own, as text, not decompiled. If one of these lies past
   the end of the archive, or its data is cut short or damaged, the report counts it and names it as one that
   couldn't be read. Python's own modules, bundled DLLs and data files are only listed: `scan` doesn't open them
