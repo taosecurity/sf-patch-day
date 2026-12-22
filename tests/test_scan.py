@@ -643,6 +643,15 @@ class TestCompare(Temp):
         code, text = run("scan", "--compare", plain, wrapped)
         self.assertIn("CHANGED  SFSE/Plugins/m.txt", text)
 
+    def test_long_lists_are_compared_whole(self):
+        many = b"".join(b"\0https://h%d.mytool.org/a\0" % i for i in range(600))
+        a = self.zip("a.zip", {"t.exe": mk.pe_file(extra=many)})
+        b = self.zip("b.zip", {"t.exe": mk.pe_file(extra=b"\0https://first.mytool.org/\0" + many +
+                                                   b"\0https://last.mytool.org/\0")})
+        rep = json.loads(run("scan", "--compare", "--json", a, b)[1])
+        self.assertEqual(rep["changed"][0]["program"]["findings"]["web addresses"],
+                         {"added": ["https://first.mytool.org/", "https://last.mytool.org/"], "removed": []})
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
