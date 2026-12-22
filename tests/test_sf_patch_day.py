@@ -581,6 +581,13 @@ class TestRisk(Temp):
         many = b"\0" + b"\0".join(b"f%02d.txt" % i for i in range(11)) + b"\0"
         self.assertIn("f07.txt, +3 more (it can write", self.whose([(K32, ["WriteFile"], False)], many)[1][0])
 
+    def test_wide_name_right_after_plain_text(self):
+        # One zero (the plain text's own end) stands before the wide name. The end of a longer wide text isn't a name.
+        text = (b"\0abcdefg\0" + "Other.dll\0".encode("utf-16-le") + b"\0" +
+                "first line\nconfig.ini\0".encode("utf-16-le") + b"\0")
+        whose, _lines = self.whose([(K32, ["LoadLibraryW", "DeleteFileW"], False)], text)
+        self.assertEqual((whose["dll_names"], whose["file_names"]), (["Other.dll"], []))
+
     def test_whose_code_in_report(self):
         write(self.p("Plugins", "Made.dll"), mk.sfse_plugin(imports=[("shell32.dll", ["ShellExecuteA"], False)],
                                                             extra=self.IMGUI))

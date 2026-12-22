@@ -96,9 +96,10 @@ LIBRARY_USES = (
     ("spdlog", lambda data: re.search(rb"\.\?A[VUW][A-Za-z0-9_@?$]{1,200}@spdlog@@", data) is not None,
      ("WriteFile", "_fsopen", "_wfsopen", "remove", "_wremove", "rename", "_wrename", "_mkdir", "_wmkdir"), ()))
 NAMES_SHOWN = 8  # file or DLL names shown on a line before "+N more"
-# A whole NUL-bounded string, plain or UTF-16. Fixed upper lengths, so each scan is linear in the file size.
+# A whole NUL-bounded string, plain or UTF-16. Fixed upper lengths, so each scan is linear in the file size. A UTF-16
+# one can also follow plain text and its one zero: two plain characters in a row are never the middle of UTF-16 text.
 _TEXT = re.compile(rb"(?<=\0)[\x20-\x7e]{5,260}(?=\0)")
-_TEXT16 = re.compile(rb"(?<=\0\0)(?:[\x20-\x7e]\0){5,260}(?=\0\0)")
+_TEXT16 = re.compile(rb"(?:(?<=\0\0)|(?<=[\x20-\x7e]{2}\0))(?:[\x20-\x7e]\0){5,260}(?=\0\0)")
 # A file name as a program would hold it. One that starts with "." or "-" is an ending to add, not a name.
 _NAME = re.compile(r"[A-Za-z0-9_%{][A-Za-z0-9_%{}. ()+-]{0,99}\.(dll|ini|toml|json|log|txt|cfg|xml|yaml|yml|csv|dat|bin|db)",
                    re.I)
