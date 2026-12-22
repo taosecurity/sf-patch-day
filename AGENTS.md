@@ -99,8 +99,10 @@ its own copy of (`replaces`); README.md "What init finds in your scripts" lists 
 sf-pex-tools, init prints `note: scripts not read: ...` and the author adds those by hand. In the shared Data
 folder init doesn't list loose copies of master scripts under `replaces` (a `note:` line names them). A mods file
 written before 0.8.0 has no `replaces`, so `check` is silent about replaced scripts: run `init` again into a new
-file, or add the list by hand, then take a new baseline with `snapshot --force` only if `check` found nothing that
-needs a rebuild. A `note:` line saying a
+file, or add the list by hand. `check` then prints `SKIP` (exit 1) for scripts the baseline doesn't hold: they
+weren't compared, and an update since that baseline may have changed them. Have the author compare the master's
+copies with their own before `snapshot --force`, and take the new baseline only after any rebuild `check` asks
+for. A `note:` line saying a
 call passes a different number of arguments than the installed master takes, or calls a function no master defines
 now, means the mod was built against another game version. A `--pex-tools` folder that doesn't hold sf-pex-tools
 stops init with exit 3 before anything is written. When init finds nothing it can watch by name (no overridden

@@ -402,12 +402,14 @@ _OPS = {"assign": (0x0D, 2, False), "cast": (0x0E, 2, False), "callmethod": (0x1
         "propget": (0x1C, 3, False)}
 
 
-def pex(name, parent="", variables=(), properties=(), functions=()):
+def pex(name, parent="", variables=(), properties=(), functions=(), built=0, names_first=()):
     """A tiny compiled Papyrus script (PEX 3.12), made up for the tests.
     variables: [(name, type)]; properties: [(name, type, backing variable)] (auto properties);
     functions: [(name, [(param, type)], [(local, type)], [(op, [arg, ...])])] in the empty state, where an argument
-    is "ident:x", "str:text", "int:3" or "None". A function may have a fifth item, its flags byte (0x2 = native)."""
-    strings = []
+    is "ident:x", "str:text", "int:3" or "None". A function may have a fifth item, its flags byte (0x2 = native).
+    built (the compile time) and names_first (names put at the start of the name table) make a second build of the
+    same script, as the compiler does."""
+    strings = list(names_first)
 
     def s(text):
         if text not in strings:
@@ -449,7 +451,7 @@ def pex(name, parent="", variables=(), properties=(), functions=()):
     obj += b"".join(s(f[0]) + func(*f[1:]) for f in functions)
     body = struct.pack("<H", 0)  # user flags
     body += struct.pack("<H", 1) + s(name) + struct.pack("<I", len(obj) + 4) + obj
-    head = struct.pack("<IBBHQ", 0xFA57C0DE, 3, 12, 4, 0) + _wstr(name + ".psc") + _wstr("test") + _wstr("test")
+    head = struct.pack("<IBBHQ", 0xFA57C0DE, 3, 12, 4, built) + _wstr(name + ".psc") + _wstr("test") + _wstr("test")
     return head + struct.pack("<H", len(strings)) + b"".join(_wstr(t) for t in strings) + b"\x00" + body
 
 

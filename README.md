@@ -369,8 +369,8 @@ any of them changed.
    master the plugin lists, which it notes as possibly damaged or unusual, and nothing from the scripts), it writes
    a mods file with nothing in it yet and says so: add at least one entry before you run `snapshot`.
 2. `snapshot` records facts about each listed record: its FormID, type, a hash of its contents, its quest stages
-   and condition count, the argument count of each listed script function, and the SHA-256 and size of the
-   master's own copy of each script your mod replaces. Take it when your mod is built and
+   and condition count, the argument count of each listed script function, and the size and hashes (of the
+   file and of its code) of the master's own copy of each script your mod replaces. Take it when your mod is built and
    working. Keep `mods.json` and `baseline.json` with your mod's source.
 3. `check` compares the installed masters with the baseline.
 
@@ -408,7 +408,8 @@ Each line of a `check` report starts with a level:
   moved, a script function is gone or takes a different number of arguments, or a master script your mod replaces
   changed or is gone. Rebuild, and retest. The last line
   then reads `RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)`.
-- `SKIP`: a check couldn't run (function and replaced-script checks without sf-pex-tools).
+- `SKIP`: a check couldn't run (function and replaced-script checks without sf-pex-tools, or a replaced script the
+  baseline doesn't hold).
 
 Options:
 
@@ -429,7 +430,7 @@ can't find on its summary line, and `check` compares records again only after th
 snapshot's line for typos.
 
 The baseline holds only sizes, hashes, FormIDs, stage numbers, condition counts and function names. It never holds
-record contents or script code (for a replaced script it holds only a hash and a size), so you can keep it in a
+record contents or script code (for a replaced script it holds only two hashes and a size), so you can keep it in a
 public repository.
 
 ## The mods file
@@ -469,8 +470,9 @@ is a made-up example, and [examples/mods.schema.json](examples/mods.schema.json)
 When your mod ships its own copy of a master's script, the game runs your copy, and an update that changes the
 master's script doesn't reach your players. `check` tells you when that happens. `snapshot` reads the master's own
 copy of each script listed under `replaces`, from that master's archives (`<Master> - <name>.ba2`), never from a
-loose file, and `check` compares the contents. A script that only moved to another archive of the same master counts
-as unchanged. Opening all of Starfield's general archives added about 25 seconds to each run on one PC.
+loose file, and `check` compares the code. A script that was only compiled again, or only moved to another archive
+of the same master, counts as unchanged. When one of the master's archives can't be read, or none is found, both
+commands stop with exit 3 and name it. Opening all of Starfield's general archives added about 25 seconds to each run on one PC.
 
 This run uses made-up files. The master's update gave a function of the replaced script a new argument:
 
@@ -493,8 +495,9 @@ RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)
 
 A mods file written before 0.8.0 has no `replaces`, so `check` says nothing about replaced scripts: run `init` again
 (into a new file, and copy over what you added by hand), or add the list yourself. A baseline taken before 0.8.0, or
-without sf-pex-tools, gives a `NOTE` (exit 1) for the listed scripts; if nothing else needs a rebuild, run
-`snapshot --force`.
+without sf-pex-tools, gives a `SKIP` (exit 1) for the listed scripts: they weren't compared. An update since that
+baseline may have changed the master's copy, and a new baseline would hide it. So compare the master's copy with
+yours by hand first, rebuild if you need to, and then run `snapshot --force`.
 
 ### What init finds in your scripts
 

@@ -348,11 +348,14 @@ def is_script_type(t):
 
 
 # ---- where scripts are -------------------------------------------------------------------------------------------
-def own_archives(base, folders):
+def own_archives(base, folders, unreadable=None):
     """The archives that belong to plugin `base` (no extension): `<base> - <name>.ba2` whose <name> has no " - "
     (so `Mod - Part - Main.ba2` belongs to `Mod - Part.esm`, not `Mod.esm`), general archives only, from the first
     folder that holds each name. Console archives (`<base> - Main_xbox.ba2`, `_ps5`) are left out when the plugin
-    has a PC archive: a Creations build folder holds both, and the PC game reads only the PC one."""
+    has a PC archive: a Creations build folder holds both, and the PC game reads only the PC one.
+    An archive that can't be opened or doesn't start like one is left out; `unreadable` (a list) gets it, as
+    "path: reason"."""
+    unreadable = [] if unreadable is None else unreadable
     pre, seen, out = base.lower() + " - ", set(), []
     for d in folders:
         try:
@@ -370,7 +373,11 @@ def own_archives(base, folders):
                     head = f.read(12)
             except OSError as e:
                 log.info("scripts", f"can't read {path}: {e.strerror or e}")
+                unreadable.append(f"{path}: {e.strerror or e}")
                 continue
+            if not head.startswith(b"BTDX"):
+                log.info("scripts", f"not a BA2 archive: {path}")
+                unreadable.append(f"{path}: not a BA2 archive (cut short or damaged)")
             if head[8:12] == b"GNRL":
                 seen.add(low)
                 out.append(path)

@@ -184,12 +184,25 @@ def script_functions(tools, ba2_path, scripts):
 
 
 def replaced_copies(tools, master, dirs, wanted):
-    """{script: {archive file name: {"sha256", "size"}} or None when no archive holds it}: the master's own copies of
-    the scripts a mod replaces. Only the master's archives are read, never a loose file, which may be the mod's."""
+    """{script: {archive file name: {"sha256", "code_sha256", "size"}} or None when no archive holds it}: the
+    master's own copies of the scripts a mod replaces. Only the master's archives are read, never a loose file,
+    which may be the mod's. code_sha256 is the hash of sf-pex-tools' listing: the file itself also holds the
+    compile time and a name table in a new order each time, so it differs after every recompile."""
     from .scripts import own_archives
-    ba2 = tools.ba2
+    ba2, pex = tools.ba2, tools.pex
     out = {s: {} for s in wanted}
-    for path in own_archives(os.path.splitext(master)[0], dirs):
+    base, unreadable = os.path.splitext(master)[0], []
+    paths = own_archives(base, dirs, unreadable)
+    if unreadable:  # its scripts would look removed
+        raise DriftError(f"can't read an archive of {master}: {'; '.join(unreadable)}. Fix: close the game and the "
+                         f"Creation Kit, and check the file; if it's damaged, verify the game files in Steam or "
+                         f"reinstall the mod it comes from.")
+    if not paths:
+        raise DriftError(f"no archive of {master} ({base} - <name>.ba2) was found in: {'; '.join(dirs)}, so the "
+                         f"scripts under its \"replaces\" can't be checked. Fix: give the folder that holds it with "
+                         f"--data or --plugin-dir, or take \"replaces\" out of the mods file if {master} has no "
+                         f"archive.")
+    for path in paths:
         try:
             with ba2.Archive(path) as a:
                 index = {e["key"]: e for e in a.entries}
@@ -203,10 +216,13 @@ def replaced_copies(tools, master, dirs, wanted):
                                          f"uses")
                     a.check_can_unpack([e])
                     data = a.read(e)
-                    out[script][os.path.basename(path)] = {"sha256": hashlib.sha256(data).hexdigest(),
-                                                           "size": len(data)}
+                    code = "\n".join(pex.listing(data, script, ignore_debug=True))
+                    out[script][os.path.basename(path)] = {
+                        "sha256": hashlib.sha256(data).hexdigest(),
+                        "code_sha256": hashlib.sha256(code.encode("utf-8", "surrogateescape")).hexdigest(),
+                        "size": len(data)}
                     log.info("drift", f"{path}: {script}: {len(data)} bytes, replaced by the mod")
-        except (ba2.BA2Error, OSError) as e:
+        except (ba2.BA2Error, pex.PexError, OSError) as e:
             raise DriftError(f"{path}: {e}")
     return {s: copies or None for s, copies in out.items()}
 
@@ -323,24 +339,30 @@ def check_baseline(base, path):
                              f"(only after checking your mod works with the masters as they are now).")
 
 
-def _hashes(copies):
-    return {c["sha256"] for c in copies.values()}
+def _same_script(cur, was):
+    """The same files, or the same code compiled again. Both are tried, so a new sf-pex-tools that lists code
+    differently doesn't make an untouched script look changed."""
+    return any({c.get(k) for c in cur.values()} == {c.get(k) for c in was.values()}
+               for k in ("sha256", "code_sha256"))
 
 
 def compare_replaced(name, spec, users, was_all, now_all):
     """compare()'s lines for the master scripts the mod replaces. Contents are compared, not archive names: a script
-    that only moved to another archive of the same master is unchanged."""
+    that only moved to another archive of the same master is unchanged. A script the baseline doesn't hold is a
+    SKIP: an update since the snapshot may have changed it, and a new baseline would hide that."""
+    by_hand = ("An update since the snapshot may have changed the master's copy: compare it with yours by hand "
+               "before you run snapshot --force")
     if was_all is None:
-        return [(NOTE, f"  {name}: no baseline for the scripts {users} replaces (the snapshot is from before "
-                       f"sf-patch-day 0.8.0, from before the mods file listed them, or ran without sf-pex-tools). If "
-                       f"nothing else here needs a rebuild, run snapshot --force now; otherwise {RESNAPSHOT}")]
+        return [(SKIP, f"  {name}: the scripts {users} replaces weren't compared: they aren't in the baseline (the "
+                       f"snapshot is from before sf-patch-day 0.8.0, from before the mods file listed them, or ran "
+                       f"without sf-pex-tools). {by_hand}")]
     lines, same = [], 0
     was_all = _by_key(was_all)
     for script in spec["replaces"]:
         cur, was = now_all[script], was_all.get(_key(script))
         if _key(script) not in was_all:
-            lines.append((NOTE, f"  {script}: not in the baseline (added to the mods file after the snapshot; "
-                                f"{RESNAPSHOT})"))
+            lines.append((SKIP, f"  {script}: not compared: not in the baseline (added to the mods file after the "
+                                f"snapshot). {by_hand}"))
         elif cur is None and was is None:
             lines.append((NOTE, f"  {script}: not in {name}'s archives now or in the baseline (check the path)"))
         elif cur is None:
@@ -348,7 +370,7 @@ def compare_replaced(name, spec, users, was_all, now_all):
                                   f"copy is still needed"))
         elif was is None:
             lines.append((NOTE, f"  {script}: in {', '.join(cur)} now, missing in the baseline"))
-        elif _hashes(cur) != _hashes(was):
+        elif not _same_script(cur, was):
             lines.append((ACTION, f"  {script}: CHANGED in {', '.join(cur)}, and {users} replaces it: compare the new "
                                   f"source with your copy and rebuild"))
         else:
@@ -369,6 +391,8 @@ def compare(base, now, mods):
         b, n = bm.get(_key(name)), now["masters"][name]
         if b is None:
             lines.append((NOTE, f"{name}: not in the baseline (added to the mods file after the snapshot; {RESNAPSHOT})"))
+            if spec.get("replaces"):
+                lines += compare_replaced(name, spec, users, None, None)
             continue
         base_records = _by_key(b.get("records"))
         if n.get("functions_skipped"):

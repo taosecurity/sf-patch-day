@@ -1644,7 +1644,9 @@ class TestDriftReplacedScripts(Temp):
         with open(self.base, encoding="utf-8") as f:
             got = json.load(f)["masters"]["TestMaster.esm"]["replaces"]
         self.assertEqual(got, {self.API: {"TestMaster - Main.ba2": {
-            "sha256": hashlib.sha256(self.old_api).hexdigest(), "size": len(self.old_api)}}})
+            "sha256": hashlib.sha256(self.old_api).hexdigest(), "size": len(self.old_api),
+            "code_sha256": hashlib.sha256("\n".join(
+                TOOLS.pex.listing(self.old_api, self.API, ignore_debug=True)).encode()).hexdigest()}}})
         code, out = self.drift("check")
         self.assertEqual(code, 0, out)
         self.assertIn("1 script(s) ScriptMod.esm replaces: the master's copy is unchanged", out)
@@ -1653,6 +1655,55 @@ class TestDriftReplacedScripts(Temp):
         code, out = self.drift("check")
         self.assertEqual(code, 2, out)
         self.assertIn(f"ACTION   {self.API}: CHANGED in TestMaster - Main.ba2, and ScriptMod.esm replaces it", out)
+
+    def test_a_recompiled_copy_is_unchanged(self):
+        # An update that compiles every script again: another compile time and name order, the same code.
+        self.init_and_snapshot()
+        again = mk.pex("TM:Api", "TM:Base", functions=[("Ping", [("aiValue", "Int")], [], [])], built=1800000000,
+                       names_first=["Int", "aiValue", "Ping"])
+        self.assertNotEqual(again, self.old_api)
+        self.archive(again)
+        code, out = self.drift("check")
+        self.assertEqual(code, 0, out)
+        self.assertIn("the master's copy is unchanged", out)
+
+    def test_the_same_file_is_unchanged_when_the_listing_differs(self):
+        # A later sf-pex-tools may list the same code in other words.
+        self.init_and_snapshot()
+        with open(self.base, encoding="utf-8") as f:
+            b = json.load(f)
+        b["masters"]["TestMaster.esm"]["replaces"][self.API]["TestMaster - Main.ba2"]["code_sha256"] = "0" * 64
+        with open(self.base, "w", encoding="utf-8") as f:
+            json.dump(b, f)
+        code, out = self.drift("check")
+        self.assertEqual(code, 0, out)
+
+    def test_a_missing_or_damaged_archive_stops_the_run(self):
+        # Never "GONE": the script may well be there.
+        self.init_and_snapshot()
+        path = os.path.join(self.data, "TestMaster - Main.ba2")
+        write(path, b"")
+        for step in ("check", "snapshot"):
+            code, out = self.drift(step, *(["--force"] if step == "snapshot" else []))
+            self.assertEqual(code, 3, out)
+            self.assertIn("can't read an archive of TestMaster.esm", out)
+            self.assertNotIn("GONE", out)
+        os.remove(path)
+        code, out = self.drift("check")
+        self.assertEqual(code, 3, out)
+        self.assertIn("no archive of TestMaster.esm (TestMaster - <name>.ba2) was found in", out)
+
+    def test_a_locked_archive_stops_the_run(self):
+        from unittest import mock
+        real, name = open, "TestMaster - Main.ba2"
+
+        def locked(path, *args, **kwargs):
+            if str(path).endswith(name):
+                raise PermissionError(13, "Permission denied")
+            return real(path, *args, **kwargs)
+        with mock.patch("builtins.open", locked), self.assertRaises(drift.DriftError) as caught:
+            drift.replaced_copies(TOOLS, "TestMaster.esm", [self.data], [self.API])
+        self.assertIn(f"{name}: Permission denied", str(caught.exception))
 
     def test_gone_and_moved(self):
         self.init_and_snapshot()
@@ -1694,8 +1745,16 @@ class TestDriftReplacedScripts(Temp):
             json.dump(b, f)
         code, out = self.drift("check")
         self.assertEqual(code, 1, out)
-        self.assertIn("no baseline for the scripts ScriptMod.esm replaces", out)
-        self.assertIn("run snapshot --force now", out)
+        self.assertIn("SKIP     TestMaster.esm: the scripts ScriptMod.esm replaces weren't compared", out)
+        self.assertIn("compare it with yours by hand before you run snapshot --force", out)
+        self.assertIn("RESULT: no rebuild found, but some checks were skipped", out)
+        # The old mods file may not have listed this master at all.
+        b["masters"] = {}
+        with open(self.base, "w", encoding="utf-8") as f:
+            json.dump(b, f)
+        code, out = self.drift("check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("SKIP     TestMaster.esm: the scripts ScriptMod.esm replaces weren't compared", out)
 
     def test_names_to_check(self):
         with open(self.mods, "w", encoding="utf-8") as f:
@@ -1710,7 +1769,7 @@ class TestDriftReplacedScripts(Temp):
         code, out = self.drift("check")
         self.assertEqual(code, 1, out)
         self.assertIn("Typo.pex: not in TestMaster.esm's archives now or in the baseline", out)
-        self.assertIn("Base.pex: not in the baseline (added to the mods file after the snapshot", out)
+        self.assertIn("SKIP     scripts/TM/Base.pex: not compared: not in the baseline (added to the mods file", out)
         self.assertIn("1 script(s) your mod replaces: the master's copy is unchanged", out)
 
     def test_mods_file_problems(self):
