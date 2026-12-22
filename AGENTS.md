@@ -20,7 +20,8 @@ Use sf-patch-day after a Starfield game update, or before installing an SFSE plu
 - `scan`: for any downloaded Windows program or DLL (not only SFSE plugins), what it is (native, .NET,
   PyInstaller, installer, packed), whether it has an embedded signature and whether Windows accepts it (checked
   offline), what it imports, and signs of going online (network imports, web addresses, IP addresses, network
-  names in its text, .NET network names, and web addresses in a PyInstaller app's own scripts). Evidence, not a
+  names in its text, .NET network names, and web addresses and network names in a PyInstaller app's own scripts
+  and in the packages bundled with it, which can be libraries or the app's own code). Evidence, not a
   verdict; it never runs the file. `scan --compare <old> <new>` lists what changed between two releases.
 
 Don't use it to edit plugins, turn mods on or off, or download anything. It does none of those.

@@ -376,7 +376,7 @@ def scan_one(item, full=False):
         r["pyinstaller"], modules = None, ()
         if cookie is not None:
             try:
-                r["pyinstaller"] = pyinst.summarize(data, cookie, full)
+                r["pyinstaller"] = pyinst.summarize(data, cookie)
                 # Dotted module names (webview.platforms.android) look like host names: left out of the hosts.
                 modules = r["pyinstaller"].pop("module_names")
                 if full:
@@ -424,6 +424,8 @@ def network_signs(r):
     b = r.get("pyinstaller")
     if b and any(s["kind"] == "entry script" for s in b["code_signs"]):
         out.append("network signs in the app's own Python code")
+    if b and any(s["kind"] == "module" for s in b["code_signs"]):  # often where the app's own code is
+        out.append("network signs in other bundled Python packages")
     return out
 
 
@@ -438,7 +440,9 @@ def how_sure(r):
         notes.append("PyInstaller, but its contents couldn't be read: the app's code wasn't checked")
     if "pyinstaller" in keys:
         notes.append("PyInstaller: the app's scripts, and the bundled modules that aren't Python's or PyInstaller's "
-                     "own, were searched as text, not decompiled")
+                     "own, were searched as text, not decompiled" +
+                     (", but not all of them could be read" if r["pyinstaller"]["unreadable"] or
+                      r["pyinstaller"]["cut"] else ""))
     if "dotnet" in keys:
         notes.append(".NET: the native imports say little; the .NET names found are the better evidence")
     if "dotnet_bundle" in keys:
@@ -884,18 +888,23 @@ def _bundle_lines(b, show_all, list_bundle):
             bits = ([f"addresses: {_cut(s['urls'], show_all)}"] if s["urls"] else []) + (
                 [f"network names: {', '.join(s['names'])}"] if s["names"] else [])
             out.append(f"    network signs in the app's script {s['where']}: {'; '.join(bits)}")
-    mods = {}
-    for s in b["code_signs"]:
-        if s["kind"] == "module":
-            top = s["where"].split(".")[0]
-            mods[top] = mods.get(top, 0) + len(s["urls"])
-    if mods:
+    in_modules = [s for s in b["code_signs"] if s["kind"] == "module"]
+    urls, names = {}, {}
+    for s in in_modules:
+        top = s["where"].split(".")[0]
+        if s["urls"]:
+            urls[top] = urls.get(top, 0) + len(s["urls"])
+        if s["names"]:
+            names.setdefault(top, set()).update(s["names"])
+    if urls:
         out.append("    web addresses in other bundled packages: " +
-                   _cut([f"{k} ({v})" for k, v in sorted(mods.items())], show_all or list_bundle, 20))
-        if show_all or list_bundle:
-            for s in b["code_signs"]:
-                if s["kind"] == "module":
-                    out.append(f"      {s['where']}: {', '.join(s['urls'])}")
+                   _cut([f"{k} ({v})" for k, v in sorted(urls.items())], show_all or list_bundle, 20))
+    if names:
+        out.append("    network names in other bundled packages: " +
+                   _cut([f"{k} ({', '.join(sorted(v))})" for k, v in sorted(names.items())],
+                        show_all or list_bundle, 20))
+    if show_all or list_bundle:
+        out += [f"      {s['where']}: {', '.join(s['urls'] + s['names'])}" for s in in_modules]
     if b["unreadable"]:
         out.append(f"    bundled files that couldn't be read {_unreadable(b, show_all, 10)}")
     if b["cut"]:

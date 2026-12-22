@@ -873,6 +873,37 @@ class TestCompare(Temp):
         self.assertIn("how sure: PyInstaller: the app's scripts, and the bundled modules that aren't Python's or "
                       "PyInstaller's own, were searched as text, not decompiled", text)
 
+    def test_network_signs_in_the_modules_count(self):
+        # (0.9.0) An app whose script only starts its own package got "network signs: none found", under a line that
+        # counts the package's web addresses, and nothing at all was said about network names there.
+        for name, code, line in (
+                ("address", b" " + URL, "web addresses in other bundled packages: mytool (1)"),
+                ("name", b"\xda\x07urlopen", "network names in other bundled packages: mytool (urlopen)")):
+            path = self.put(f"{name}.exe", mk.pe_file() + mk.carchive([
+                ("s", "app", b"from mytool.main import main", True),
+                ("z", "PYZ.pyz", mk.pyz([("mytool.main", code), ("mytool.other", b"x")]), False)]))
+            text = run("scan", path)[1]
+            self.assertIn("    " + line + "\n", text)
+            self.assertIn("  network signs: network signs in other bundled Python packages\n", text)
+            self.assertIn("1 with network signs", text)
+            self.assertIn("      mytool.main: ", run("scan", "--show-strings", path)[1])
+        path = self.put("none.exe", mk.pe_file() + mk.carchive([
+            ("s", "app", b"x", True), ("z", "PYZ.pyz", mk.pyz([("mytool.main", b"x")]), False)]))
+        text = run("scan", path)[1]
+        self.assertIn("network signs: none found", text)
+        self.assertNotIn("in other bundled packages", text)
+
+    def test_how_sure_says_when_a_module_could_not_be_read(self):
+        # (0.9.0) Every module of an encrypted program "was searched".
+        said = "searched as text, not decompiled, but not all of them could be read"
+        toc = mk.marshal_toc([("mytool.main", 0, 900000, 5)])
+        for modules, override, there in (([], toc, True), ([("mytool.main", b"x")], None, False)):
+            exe = mk.pe_file() + mk.carchive([("s", "app", b"x", True),
+                                              ("z", "PYZ.pyz", mk.pyz(modules, override), False)])
+            self.assertEqual(said in run("scan", self.put("t.exe", exe))[1], there)
+        with mock.patch.object(pyinst, "MAX_ENTRY_OUT", 2):
+            self.assertIn(said, run("scan", self.put("t.exe", pyi_program(b"a longer script")))[1])
+
     def test_an_empty_module_is_not_cut_short(self):
         toc = mk.marshal_toc([("mytool.empty", 0, 17, 0)])
         exe = mk.pe_file() + mk.carchive([("s", "app", b"x", True), ("z", "PYZ.pyz", mk.pyz([], toc), False)])
