@@ -725,6 +725,13 @@ class TestCompare(Temp):
             self.assertEqual(line(os.path.join(self.tmp, "old"), plain),
                              "signature: signed, Small Shop (not confirmed), modified -> signed, Small Shop (not "
                              "confirmed), not checked")
+        # Windows confirms the same signer on both sides; only the new file also holds a look-alike certificate.
+        self.put(os.path.join("old", "t.exe"), signed(b"three"))
+        self.put(os.path.join("new", "t.exe"), signed(b"two", extra_certs=twin))
+        shop = {"subject": "Small Shop", "organization": "Small Shop", "issuer": "Real CA"}
+        with mock.patch.object(sign, "verify", return_value=("valid", "valid on this PC", 0, shop)):
+            self.assertEqual(line(os.path.join(self.tmp, "old"), os.path.join(self.tmp, "new")),
+                             "signature: signed, Small Shop, valid in both")
 
     def test_host_name_beside_its_web_address(self):
         bare, both = b"\0api.mytool.org\0", b"\0api.mytool.org\0https://api.mytool.org/v1\0"

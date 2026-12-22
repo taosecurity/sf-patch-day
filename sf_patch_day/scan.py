@@ -528,7 +528,7 @@ def _finding_lists(r):
 
 
 def _signature_changed(a, b):
-    keys = ["embedded", "signer", "organization", "issuer", "ambiguous"]
+    keys = ["embedded", "signer", "organization", "issuer"]
     # A file inside a zip is never checked, so "not checked" against a checked status isn't a change.
     if "not checked" not in (a["status"], b["status"]):
         keys.append("status")
