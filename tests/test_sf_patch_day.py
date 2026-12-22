@@ -523,6 +523,75 @@ class TestRisk(Temp):
         self.assertEqual(pe.PE(mk.pe_file(imports=imports, bits=32)).imports(), want)  # PE32 too
         self.assertEqual(pe.PE(mk.pe_file()).imports(), ([], 0, None))
 
+    IMGUI = b"\0Debug##Default\0imgui_log.txt\0"
+    SPDLOG = b"\0.?AVlogger@spdlog@@\0"
+
+    def whose(self, imports, text=b"", name="Made.dll"):
+        """(the JSON part, its text lines) for a made-up plugin with these imports and this text."""
+        r = self.judge(name, mk.sfse_plugin(imports=imports, extra=text))
+        return r["whose_code"], risk.whose_lines(r["whose_code"], r["risk"])
+
+    def test_whose_code_imgui(self):
+        # 0.7.0: a risk import that a bundled library is known to use is said to maybe come from it.
+        imports = [("SHELL32.dll", ["ShellExecuteW"], False),
+                   (K32, ["LoadLibraryA", "GetProcAddress", "VirtualProtect", "WinExec"], False)]
+        whose, lines = self.whose(imports, self.IMGUI)
+        self.assertEqual(whose["libraries"], [{"name": "Dear ImGui", "imports": [
+            "shell32.dll!ShellExecuteW", "kernel32.dll!LoadLibraryA", "kernel32.dll!GetProcAddress"]}])
+        self.assertEqual(lines[0], "    whose code (a hint, not proof): ShellExecuteW, LoadLibraryA, GetProcAddress may "
+                                   "come from Dear ImGui (found in this DLL; the plugin's own code can use the same "
+                                   "imports)")
+        # Without the library's own text (a mention of its name isn't enough) nothing is said.
+        for text in (b"", b"\0Uses Dear ImGui\0ImGui\0"):
+            self.assertEqual(self.whose(imports, text), ({"libraries": [], "write_imports": [], "file_names": [],
+                                                         "dll_names": []}, []))
+        # The library is there, but none of the imports is one it uses.
+        self.assertEqual(self.whose([(K32, ["WinExec"], False)], self.IMGUI)[0]["libraries"], [])
+
+    def test_whose_code_commonlibsf_and_spdlog(self):
+        libs = lambda funcs, text: {x["name"]: [t.split("!")[1] for t in x["imports"]] for x in  # noqa: E731
+                                    self.whose([(K32, funcs, False), ("WS2_32.dll", [9, 14, 111], False)],
+                                               text)[0]["libraries"]}
+        some = ["CreateProcessW", "WriteProcessMemory", "VirtualProtect", "WriteFile"]
+        # CommonLibSF calls VirtualProtect and ntohl itself. It only wraps CreateProcessW: a DLL that imports that
+        # one without the other wrappers calls it itself, so it isn't put down to the library.
+        self.assertEqual(libs(some, mk.COMMONLIBSF_TEXT), {"CommonLibSF": ["ntohl", "VirtualProtect"]})
+        every = [n for n in risk.COMMONLIBSF_WRAPS if n not in ("WSAGetLastError", "htons")]
+        found = libs(every, mk.COMMONLIBSF_TEXT)["CommonLibSF"]
+        self.assertEqual(set(found), set(risk.COMMONLIBSF_WRAPS) | {"ntohl"})
+        self.assertEqual(libs(some, self.SPDLOG), {"spdlog": ["WriteFile"]})
+        self.assertEqual(libs(some, mk.PLAIN_SFSE_TEXT), {})
+
+    def test_names_in_text(self):
+        # File and DLL names are listed only beside an import that can write or load, without folders. Endings,
+        # sentences, imported DLLs and the DLL's own names (its file and its export table, test.dll) are left out.
+        text = (b"\0C:\\Users\\someone\\MadeMod.ini\0{}.log\0.json\0could not read a.toml; stop\0helper.dll\0"
+                b"kernel32.dll\0made.DLL\0test.dll\0MADEMOD.INI\0bad\x1bname.txt\0\0" +
+                "Data/Other.dll\0".encode("utf-16-le") + "wide.toml\0".encode("utf-16-le") + b"\0")
+        fiopen = "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z"
+        whose, lines = self.whose([(K32, ["LoadLibraryW", "DeleteFileW"], False), ("msvcp140.dll", [fiopen], False)], text)
+        self.assertEqual(whose, {"libraries": [], "write_imports": ["kernel32.dll!DeleteFileW",
+                                                                    "msvcp140.dll!std::_Fiopen"],
+                                 "file_names": ["MadeMod.ini", "wide.toml", "{}.log"],
+                                 "dll_names": ["helper.dll", "Other.dll"]})
+        self.assertEqual(lines, ["    file names in its text: MadeMod.ini, wide.toml, {}.log (it can write files: "
+                                 "DeleteFileW, std::_Fiopen)",
+                                 "    DLL names in its text: helper.dll, Other.dll (it can load DLLs: LoadLibraryW)"])
+        self.assertEqual(self.whose([(K32, ["VirtualProtect"], False)], text)[1], [])  # it can do neither
+        many = b"\0" + b"\0".join(b"f%02d.txt" % i for i in range(11)) + b"\0"
+        self.assertIn("f07.txt, +3 more (it can write", self.whose([(K32, ["WriteFile"], False)], many)[1][0])
+
+    def test_whose_code_in_report(self):
+        write(self.p("Plugins", "Made.dll"), mk.sfse_plugin(imports=[("shell32.dll", ["ShellExecuteA"], False)],
+                                                            extra=self.IMGUI))
+        code, out = run("dlls", self.p("Plugins"), "--game-version", "1.16.300")
+        self.assertIn("ShellExecuteA may come from Dear ImGui", out)
+        self.assertLess(out.index("risk evidence (not"), out.index("whose code (a hint"))
+        self.assertIn("process launch 1", out)  # still evidence: the counts don't change
+        code2, out2 = run("dlls", self.p("Plugins"), "--game-version", "1.16.300", "--json")
+        self.assertEqual(code, code2)
+        self.assertEqual(json.loads(out2)["plugins"][0]["whose_code"]["libraries"][0]["name"], "Dear ImGui")
+
     def test_pe_imports_limits(self):
         # Bug hunt 0.5.0: the function-entry limit is for the whole file, so many imported DLLs (or descriptors
         # sharing one long table) can't make a small hostile file read millions of names.

@@ -307,7 +307,7 @@ def judge(item, target, al_present, sfse_version):
                 (counts, framework.exports(data, item.label), uses_al, al_why), evidence, scan_signs, found_hints)
 
     try:
-        block, mentions, fw, (imports, found), scan_signs, found_hints = _with_bytes(item, read)
+        block, mentions, fw, (imports, found, whose), scan_signs, found_hints = _with_bytes(item, read)
     # zipfile can also raise RuntimeError (an encrypted member), NotImplementedError (Deflate64 and other methods),
     # EOFError and zlib.error (cut-off data). Any of these makes this one file unreadable, not the whole run.
     except (pe.PEError, OSError, zipfile.BadZipFile, KeyError, ValueError, RuntimeError, NotImplementedError,
@@ -316,7 +316,7 @@ def judge(item, target, al_present, sfse_version):
         log.info("dlls", f"{item.label}: unreadable: {e}")
         return out
     v, reason, todo = _ruling(block, target, al_present, sfse_version, scan_signs)
-    out.update(verdict=v, reason=reason, what_to_do=todo, imports=imports, risk=found)
+    out.update(verdict=v, reason=reason, what_to_do=todo, imports=imports, risk=found, whose_code=whose)
     if block is not None:
         out.update(name=block["name"], author=block["author"],
                    plugin_version=pe.plugin_version_text(block["plugin_version"]),
@@ -487,6 +487,7 @@ def _text_lines(rep, how_version):
                 lines.append(hints.hints_line(r["framework_hints"]))
             if "risk" in r:
                 lines.append(risk.text_line(r["risk"], r["imports"]["problem"]))
+                lines += risk.whose_lines(r["whose_code"], r["risk"])
             lines.append(f"    why: {r['reason']}")
             if v not in (WORKS, NOT_SFSE):
                 lines.append(f"    what to do: {r['what_to_do']}")

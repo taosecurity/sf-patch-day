@@ -260,6 +260,15 @@ class PE:
                                                    f"the rest isn't read"] if self._stopped else [])
         return out, skipped, "; ".join(why) or None
 
+    def export_dll_name(self):
+        """The DLL's own name in its export table, or None when there is none or it is damaged."""
+        rva, _size = self.directory(0)
+        e = self.off(rva) if rva and len(self.sections) <= MAX_SECTIONS else None
+        if e is None or e + 16 > len(self.data):
+            return None
+        at = self.off(struct.unpack_from("<I", self.data, e + 12)[0])
+        return None if at is None else bytes(self.data[at:at + 260]).split(b"\0")[0].decode("latin-1")
+
     def pdb_name(self):
         """The file name (no folders) of the PDB the file's debug directory records, or None. A damaged or missing
         record is None: the name is only a hint. A file with more than MAX_SECTIONS sections isn't looked up."""

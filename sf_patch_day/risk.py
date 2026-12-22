@@ -7,10 +7,14 @@ can call, not what it does: this is evidence for a reader, never a verdict, and 
 exit code. Only names from the fixed tables below (and ordinals as numbers) are ever printed, so no text from the
 DLL reaches the terminal through this module. Names are matched exactly, in any imported DLL (API-set DLLs such
 as api-ms-win-core-processthreads-l1-1-0.dll make the DLL name unreliable), except network, which goes by DLL name.
+
+For `dlls`, whose_code() adds what helps a reader tell the plugin's own code from a library built into it: which of
+these imports (and the imports that write files) a library the DLL holds is known to use, and the file and DLL names
+in the DLL's text. Those names are the one text from the DLL shown here: only plain names (see _NAME), no folders.
 """
 import re
 
-from . import log, pe
+from . import framework, log, pe
 
 KINDS = ("network", "process_launch", "dll_loading", "code_patching")
 LABELS = {"network": "network", "process_launch": "process launch", "dll_loading": "runtime DLL loading",
@@ -66,6 +70,37 @@ PATCH_OTHER = ("VirtualProtectEx", "WriteProcessMemory", "NtWriteVirtualMemory",
 # Text that code-patching libraries leave: Xbyak's RTTI names and MinHook's status names. Bounded, so linear.
 PATCH_TEXT = (("Xbyak", re.compile(rb"\.\?A[VUW][A-Za-z0-9_@?$]{1,200}@Xbyak@@")),
               ("MinHook", re.compile(rb"MH_ERROR_[A-Z_]{3,40}")))
+
+# Imports that create, write, rename or delete files (CreateFile also opens files to read).
+WRITING = ("CreateFileA", "CreateFileW", "CreateFile2", "WriteFile", "WriteFileEx") + _AW(
+    "DeleteFile", "MoveFile", "MoveFileEx", "CopyFile", "CopyFileEx", "ReplaceFile", "CreateDirectory",
+    "RemoveDirectory", "WritePrivateProfileString", "WritePrivateProfileSection") + (
+    "CopyFile2", "fopen", "_wfopen", "fopen_s", "_wfopen_s", "_fsopen", "_wfsopen", "std::_Fiopen", "remove",
+    "_wremove", "_unlink", "_wunlink", "rename", "_wrename", "_mkdir", "_wmkdir")
+FIOPEN = "?_Fiopen@std@@"  # what a C++ file stream imports to open its file; shown as std::_Fiopen
+# CommonLibSF wraps these in one source file (REX/W32.cpp) and calls none of them itself. A build that keeps unused
+# code imports them all. A DLL with only some of them calls those itself, so they count only as a whole set.
+COMMONLIBSF_WRAPS = _AW("CreateProcess", "LoadLibrary") + (
+    "CreateFileA", "FlushInstructionCache", "VirtualProtectEx", "WriteProcessMemory", "VirtualAllocEx",
+    "CreateRemoteThread", "WSAGetLastError", "htons")
+# (library, is it in these bytes, the imports above that its own source uses, the ones that count only as a whole
+# set). From the libraries' sources: Dear ImGui's default link opener, its XInput and DPI loaders and its settings
+# file; CommonLibSF's memory patching, module lookup, Address Library reader and settings file; spdlog's file and
+# console sinks. spdlog's network sinks are left out: few plugins build them in.
+LIBRARY_USES = (
+    ("Dear ImGui", lambda data: re.search(rb"\0(?:Debug##Default|imgui_log\.txt)\0", data) is not None,
+     _AW("ShellExecute") + ("LoadLibraryA", "GetProcAddress", "fopen", "_wfopen"), ()),
+    (framework.COMMONLIBSF, lambda data: framework.decide(framework.scan(data))[0] == framework.COMMONLIBSF,
+     ("GetProcAddress", "VirtualProtect", "CreateFileW", "ntohl", "std::_Fiopen"), COMMONLIBSF_WRAPS),
+    ("spdlog", lambda data: re.search(rb"\.\?A[VUW][A-Za-z0-9_@?$]{1,200}@spdlog@@", data) is not None,
+     ("WriteFile", "_fsopen", "_wfsopen", "remove", "_wremove", "rename", "_wrename", "_mkdir", "_wmkdir"), ()))
+NAMES_SHOWN = 8  # file or DLL names shown on a line before "+N more"
+# A whole NUL-bounded string, plain or UTF-16. Fixed upper lengths, so each scan is linear in the file size.
+_TEXT = re.compile(rb"(?<=\0)[\x20-\x7e]{5,260}(?=\0)")
+_TEXT16 = re.compile(rb"(?<=\0\0)(?:[\x20-\x7e]\0){5,260}(?=\0\0)")
+# A file name as a program would hold it. One that starts with "." or "-" is an ending to add, not a name.
+_NAME = re.compile(r"[A-Za-z0-9_%{][A-Za-z0-9_%{}. ()+-]{0,99}\.(dll|ini|toml|json|log|txt|cfg|xml|yaml|yml|csv|dat|bin|db)",
+                   re.I)
 
 ORDINAL = re.compile(r"#\d{1,5}")  # how pe.PE.imports names an import by ordinal
 
@@ -146,13 +181,62 @@ def found_kinds(risk):
     return out
 
 
+def text_names(data):
+    """(file names, DLL names) that are whole strings in the bytes, without their folders, sorted."""
+    files, dlls = {}, {}
+    for rx, encoding in ((_TEXT, "ascii"), (_TEXT16, "utf-16-le")):
+        for m in rx.finditer(data):
+            name = re.split(r"[\\/]", m.group(0).decode(encoding))[-1]
+            hit = _NAME.fullmatch(name)
+            if hit:
+                (dlls if hit[1].lower() == "dll" else files).setdefault(name.lower(), name)
+    return [files[k] for k in sorted(files)], [dlls[k] for k in sorted(dlls)]
+
+
+def whose_code(entries, risk, data, own=()):
+    """The JSON 'whose_code' part: the libraries in the DLL with the imports that may come from each, the imports
+    that write files, and the file and DLL names in the DLL's text. DLL names leave out the imported DLLs and the
+    DLL's own names (`own`)."""
+    have = {}
+    for dll, funcs, _delayed in entries:
+        for f in funcs:
+            have.setdefault("std::_Fiopen" if f.startswith(FIOPEN) else f, clean(dll))
+    writing = [f"{have[n]}!{n}" for n in WRITING if n in have]
+    evidence = [t for k in KINDS for t in risk[k]["imports"] + risk[k].get("other_process", [])] + writing
+    names, libraries = set(_names(evidence)), []
+    for name, is_in, uses, whole in LIBRARY_USES:
+        uses += whole if names.issuperset(whole) else ()
+        may = [t for t in evidence if t.rsplit("!", 1)[1] in uses]
+        if may and is_in(data):
+            libraries.append({"name": name, "imports": may})
+    files, dlls = text_names(data)
+    skip = {dll.lower() for dll, _f, _d in entries} | {n.lower() for n in own}
+    return {"libraries": libraries, "write_imports": writing, "file_names": files,
+            "dll_names": [n for n in dlls if n.lower() not in skip]}
+
+
+def whose_lines(whose, risk):
+    """The lines under 'risk evidence' for whose_code(): none, or up to three."""
+    out = []
+    if whose["libraries"]:
+        out.append("    whose code (a hint, not proof): " + "; ".join(
+            f"{', '.join(_names(lib['imports']))} may come from {lib['name']}" for lib in whose["libraries"]) +
+            " (found in this DLL; the plugin's own code can use the same imports)")
+    for what, names, verb, imports in (("file", whose["file_names"], "write", whose["write_imports"]),
+                                       ("DLL", whose["dll_names"], "load", risk["dll_loading"]["imports"])):
+        if names and imports:
+            out.append(f"    {what} names in its text: {_cut(names, shown=NAMES_SHOWN)} "
+                       f"(it can {verb} {what}s: {_cut(_names(imports))})")
+    return out
+
+
 def _names(tagged):
     """'dll!name' -> 'name', for the text line."""
     return [t.rsplit("!", 1)[1] for t in tagged]
 
 
-def _cut(names, extra=0):
-    shown = names[:SHOWN]
+def _cut(names, extra=0, shown=SHOWN):
+    shown = names[:shown]
     more = len(names) - len(shown) + extra
     return ", ".join(shown + ([f"+{more} more"] if more else []))
 
@@ -199,10 +283,15 @@ def summary_line(counts, read, not_full=0):
 
 
 def read(data, label):
-    """(imports summary, risk) for one readable DLL's bytes. Raises pe.PEError when it isn't a program file."""
-    entries, skipped, stopped = pe.PE(data, label).imports()
+    """(imports summary, risk, whose code) for one readable DLL's bytes. Raises pe.PEError when it isn't a program
+    file."""
+    p = pe.PE(data, label)
+    entries, skipped, stopped = p.imports()
     summary, risk = imports_summary(entries, skipped, stopped), assess(entries, data)
+    whose = whose_code(entries, risk, data, (re.split(r"[\\/]", label)[-1], p.export_dll_name() or ""))
     log.info("risk", f"{label}: {len(entries)} import DLL entries, {summary['count']} functions, "
                      f"{skipped} skipped{'; ' + stopped if stopped else ''}; "
-                     f"kinds: {', '.join(found_kinds(risk)) or 'none'}")
-    return summary, risk
+                     f"kinds: {', '.join(found_kinds(risk)) or 'none'}; "
+                     f"libraries: {', '.join(x['name'] for x in whose['libraries']) or 'none'}; "
+                     f"{len(whose['file_names'])} file names and {len(whose['dll_names'])} DLL names in its text")
+    return summary, risk, whose
