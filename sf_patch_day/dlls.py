@@ -248,7 +248,7 @@ def _ruling(block, target, al_present, sfse_version, scan_signs):
     independent = bool(a & (pe.ADDR_SIG | pe.ADDR_LIB2)) and bool(s & (pe.STRUCT_NONE | pe.STRUCT_1_14_70)) \
         and not block["reserved_breaking"] and block["name"] not in SFSE_NEVER_INDEPENDENT
     listed = pe.pack_version(*target) in block["compatible"]
-    uses_al = bool(a & pe.ADDR_LIB2)
+    uses_al = bool(a & (pe.ADDR_LIB | pe.ADDR_LIB2))
     locked = not independent and not listed
     why = LISTS_ONLY + (", ".join(pe.version_text(v) for v in block["compatible"]) or "no versions")
     if uses_al and not al_present:
@@ -266,7 +266,7 @@ def _ruling(block, target, al_present, sfse_version, scan_signs):
                                   f"installed SFSE is {pe.version_text(sfse_version)}")
     if listed:
         return answer(WORKS, f"lists {pe.version_text(pe.pack_version(*target))}")
-    if uses_al:
+    if a & pe.ADDR_LIB2:
         return answer(WORKS, "version independent; the Address Library file for this version is present")
     if scan_signs == []:
         return answer(MAY_FAIL, MAY_FAIL_NO_SIGNS, MAY_FAIL_NO_SIGNS_TODO)

@@ -2865,6 +2865,12 @@ class TestSFSERefuses(Temp):
         self.assertNotIn("still refuse", r["reason"])
         self.assertEqual(r["what_to_do"], dlls.WHAT_TO_DO[dlls.NEEDS_AL])
 
+    def test_old_address_library_flag_needs_the_file(self):
+        self.assertEqual(self.judge(al=False, address=2, compatible=[V300])["verdict"], dlls.NEEDS_AL)
+        self.assertEqual(self.judge(address=2, compatible=[V300])["verdict"], dlls.WORKS)
+        # The old flag doesn't make a plugin version independent: here only the signature scans do.
+        self.assertEqual(self.judge(address=3, structure=8)["verdict"], dlls.MAY_FAIL)
+
 
 def _bash():
     """bash, or on Windows the one that comes with Git (plain bash.exe there is WSL)."""
