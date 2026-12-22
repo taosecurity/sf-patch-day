@@ -13,7 +13,7 @@ Made-up files. The mods file called `TM_Glob` a `MISC` record when the snapshot 
 
     > .\sf-patch-day.cmd drift check --mods mods.json --baseline baseline.json --data Data
     NOTE   ExampleCreation.esm: UPDATED (was 370 bytes, 2026-12-22T15:03; now 322 bytes, 2026-12-22T15:03); highest own FormID 000802 -> 000801
-    SKIP     ExampleCreation.esm: TM_Glob not found now, and not in the baseline (added to the mods file after the snapshot, or not found then). Check each Editor ID and type; if they're right, an update since the snapshot removed the record
+    SKIP     ExampleCreation.esm: TM_Glob not found now, and not in the baseline (added to the mods file after the snapshot, or not found then). Check each Editor ID and type; if they're right, an update removed the record
     RESULT: no rebuild found, but some checks were skipped (see SKIP above; exit 1)
 
     > .\sf-patch-day.cmd drift snapshot --mods mods.json -o report.bak --force --data Data
@@ -22,12 +22,13 @@ Made-up files. The mods file called `TM_Glob` a `MISC` record when the snapshot 
 ### Fixes
 
 - `drift check` said only "not found now or in the baseline (check the Editor ID)" about a listed record that the snapshot hadn't found and that the master didn't have now, so it could end in "no rebuild needed". It is a `SKIP` now, which says that an update may have removed the record. 0.9.0 has this bug.
-- `drift check` didn't notice that an update had marked a listed record as deleted when the record's data was still in the file, so it could end in "no rebuild needed". It says `GONE` now, and `snapshot` counts such a record as not found. 0.9.0 has this bug.
+- `drift check` didn't notice that an update had marked a listed record as deleted when the record's data was still in the file, so it could end in "no rebuild needed". It says `GONE` now, and `snapshot` counts such a record as not found. 0.9.0 has this bug. A baseline that 0.9.0 took after such an update still holds the record as found, and `check` compares records only once the master has changed again. So when `check` says that nothing changed, run `snapshot --force` once with 0.9.1: it names each listed record that it doesn't find.
 - `creations --log` could replace the game's own `ContentCatalog.txt` when `--catalog` wasn't given. It refuses that file now. 0.9.0 has this bug.
 - The mods file schema (`examples/mods.schema.json`) allowed unknown keys in a master or a record entry, which the tool warns about. It refuses them now. 0.9.0 has this.
 - The refusal of a key written twice in the mods file didn't say which master it was in. 0.9.0 has this.
 - `dlls` didn't list the DLL names in a plugin's text when `GetProcAddress` was its only loading import. It does now, and says that the plugin can find functions by name, not that it can load DLLs. 0.9.0 has this bug.
 - `scan` said "network signs: none found" for a program of which it read only a part: a packed one, an installer, a self-extracting archive, or a PyInstaller program or import table that it couldn't read in full. It now says "none found in what could be read". 0.9.0 has this bug.
+- `scan` said "network signs: none found" for a PyInstaller program that has DLLs and programs bundled in it, which `scan` lists but doesn't open, so a bundled helper program that uses the network went without a word. The line now says "none found in what could be read", and `how sure` says that they weren't opened. 0.9.0 has this bug.
 - `scan` said "web addresses only (...; nothing else points to network use)" for such a program, and for a .NET launcher or single-file app. It now says "web addresses only in what could be read". 0.9.0 has this bug.
 - `scan` said "network signs: none found" for a .NET app launcher, whose code is in the `.dll` beside it. It now says "none found in the launcher; the program's .NET code is in the .dll beside it", and `how sure` says to scan that file too. 0.9.0 has this bug.
 - `scan` left out the modules of a PyInstaller program built from Python 2 without a word, and could say that it found no network signs. It now counts the modules that it couldn't read. 0.9.0 has this bug.

@@ -171,8 +171,8 @@ is added.
 - Read-only on the game folder. Never uploads anything; no network use at all (scan's Windows signature check
   runs offline).
 - scan is evidence, not a verdict: a packed program or one that loads code at run time can hide more than its
-  imports and text show. It doesn't decompile PyInstaller scripts or open installers and .NET single-file
-  bundles, and it checks only embedded signatures (Windows' own catalog-signed files show as not signed).
+  imports and text show. It doesn't decompile PyInstaller scripts or open the DLLs and programs bundled with
+  them, installers or .NET single-file bundles, and it checks only embedded signatures (Windows' own catalog-signed files show as not signed).
   Report its findings as they are; never call a program safe or harmful from them alone.
 - creations compares two copies of the catalog only, so it needs a copy saved before the update; it doesn't read
   the Creations' own files.

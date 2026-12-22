@@ -1729,6 +1729,8 @@ class TestDriftNewRecords(Temp):
     def assert_not_found(self, code, out, names):
         self.assertEqual(code, 1, out)
         self.assertIn(f"SKIP     TestMaster.esm: {names} not found now, and not in the baseline", out)
+        # The record may have been gone before the snapshot: the line doesn't say when an update removed it.
+        self.assertIn("if they're right, an update removed the record\n", out)
         self.assertIn("RESULT: no rebuild found, but some checks were skipped", out)
 
     def test_new_record_the_update_removed(self):

@@ -1225,6 +1225,19 @@ class TestBundleWords(Temp):
                                 (".NET single-file", mk.pe_file(extra=web + b"\x10" + b"\0" * 7 + scan.DOTNET_BUNDLE), short)):
             self.assertIn("  network signs: " + want, run("scan", self.put("t.exe", exe))[1], name)
 
+    def test_bundled_programs_are_named_as_not_opened(self):
+        # The helper program uses the network, but scan only lists what is bundled: a plain "none found" said too much.
+        helper = mk.pe_file(imports=[("WINHTTP.dll", ["WinHttpOpen"], False)])
+        self.assertIn("  network signs: network imports\n", run("scan", self.put("helper.exe", helper))[1])
+        note = "the DLLs and programs bundled in it were only listed, not opened"
+        for web, want in ((b"", "none found in what could be read\n"),
+                          (b"\0https://github.com/someone/sometool\0", "web addresses only in what could be read (")):
+            exe = mk.pe_file(extra=web) + mk.carchive([("s", "app", b"x", True), ("b", "helper.exe", helper, True)])
+            text = run("scan", self.put("t.exe", exe))[1]
+            self.assertIn("  network signs: " + want, text)
+            self.assertIn(note, text)
+        self.assertNotIn(note, run("scan", self.put("t.exe", bundle()))[1])  # nothing of the kind in this one
+
     def test_an_app_script_named_pyi_something_is_searched(self):
         own = [(n, b"x") for n in ("pyiboot01_bootstrap", "pyi_rth_inspect", "pyimod02_importers", "_pyi_rth_utils")]
         data = bundle(scripts=own + [("pyi_helper", b"z\x07urlopen")])
@@ -1309,6 +1322,13 @@ class TestBundleWords(Temp):
         data = bundle(modules=[("urllib2", b"x"), ("os", b"x")], pyver=27)
         s = pyinst.summarize(data, pyinst.find(data))
         self.assertEqual((s["other_packages"], s["stdlib_modules"]), ({"urllib2": 1}, 1))
+
+    def test_an_old_programs_module_can_count_as_pythons_own(self):
+        # A limit the README names: additions are told by the program's version from Python 3.9 on, not before.
+        for pyver, name, own in ((35, "secrets", 1), (36, "dataclasses", 1), (38, "graphlib", 0)):
+            data = bundle(modules=[(name, b"z\x07urlopen")], pyver=pyver)
+            s = pyinst.summarize(data, pyinst.find(data))
+            self.assertEqual((s["stdlib_modules"], len(s["code_signs"])), (own, 1 - own), name)
 
     def test_modules_with_python_2_names_are_counted(self):
         def names(kind):

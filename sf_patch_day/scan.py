@@ -453,6 +453,8 @@ def how_sure(r):
                      "PyInstaller's own, were searched as text, not decompiled" +
                      (", but not all of them could be read" if r["pyinstaller"]["unreadable"] or
                       r["pyinstaller"]["cut"] else ""))
+        if r["pyinstaller"]["binaries"]:
+            notes.append("the DLLs and programs bundled in it were only listed, not opened")
     if "dotnet" in keys:
         notes.append(".NET: the native imports say little; the .NET names found are the better evidence")
     if "dotnet_bundle" in keys:
@@ -871,7 +873,7 @@ def text_report(rep, show_strings=False, list_bundle=False):
             lines += _bundle_lines(b, show_strings, list_bundle)
         signs = r["network_signs"]
         keys = {x["key"] for x in r["built_with"]}
-        partly = keys & PARTLY_READ or im["problem"] or b and (b["unreadable"] or b["cut"])
+        partly = keys & PARTLY_READ or im["problem"] or b and (b["unreadable"] or b["cut"] or b["binaries"])
         if not signs and "dotnet_bundle" in keys:
             lines.append("  network signs: none found in the launcher; the .NET code bundled inside wasn't checked")
         elif not signs and "dotnet_launcher" in keys:

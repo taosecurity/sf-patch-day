@@ -437,7 +437,8 @@ run `snapshot --force`. A record you add to `records` after the snapshot gets th
 changed since the snapshot, and so do the records of a master you add: compare each named record with what your mod
 relies on, such as its copy of the record. A listed record that the snapshot looked for and didn't find (a wrong Editor
 ID or type, for example) gets the same `SKIP`, once the master has changed. When such a function or record isn't in the
-master now either, the `SKIP` line says so: check the name, and if it's right, the update removed it.
+master now either, the `SKIP` line says so: check the name, and if it's right, an update removed it, before or after the
+snapshot.
 
 Names are matched the way the game matches them: Editor IDs, script paths and function names ignore case, and
 record types are read in upper case. A stage, script or function that is missing now and was also missing
@@ -739,12 +740,13 @@ What each line means:
 - **network signs:** a one-line summary. "web addresses only" usually means a home page or help link. "network signs
   in other bundled Python packages" can come from a library or from the app's own code: the PyInstaller lines name the
   packages. "none found in what could be read" and "web addresses only in what could be read" mean that a part of the
-  program wasn't read: it is packed, an installer or a self-extracting archive, or a PyInstaller program or import
-  table that couldn't be read in full. For a .NET launcher or single-file app, "none found in the launcher" says where
+  program wasn't read: it is packed, an installer or a self-extracting archive, its import table couldn't be read in
+  full, or it is a PyInstaller program that couldn't be read in full or that has DLLs and programs bundled in it, which
+  `scan` only lists. For a .NET launcher or single-file app, "none found in the launcher" says where
   the program's own code is, and only the "web addresses only" line has the words "in what could be read". `how sure`
   says which it is.
-- **how sure:** what limits the evidence, such as a packed file, a .NET program, or bundled Python code that
-  couldn't be read.
+- **how sure:** what limits the evidence, such as a packed file, a .NET program, bundled Python code that
+  couldn't be read, or bundled DLLs and programs that weren't opened.
 
 Options: `--json` prints the report as JSON (each file's `what`, `built_with`, `signature`, `imports`, `risk`,
 `exports`, `text`, `pyinstaller`, `network_signs` and `how_sure`; under `pyinstaller`, `unreadable` names up to 50
@@ -879,6 +881,9 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
 - In a PyInstaller program built from Python 2, `scan` can miss the network names `requests`, `socket` and `websocket`,
   and it can't read modules whose names are stored in Python 2's way. The report counts those. It can also list
   Python 2's own modules, such as `urllib2`, as other packages.
+- In a PyInstaller program built with Python 3.7 or older (Python 2 too), `scan` takes a module of the app's own for
+  Python's, and doesn't search it, when it has the name of a module that a later Python up to 3.8 added, such as
+  `secrets` or `dataclasses`.
 - A Windows long-path prefix (`\\?\`) is not treated as the same folder as the plain spelling, so the check that
   stops a write into the game folder can miss it.
 - On Linux, when two folders differ only in letter case (`Data/SFSE/Plugins` and `Data/sfse/Plugins`),

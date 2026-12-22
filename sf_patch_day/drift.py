@@ -472,7 +472,7 @@ def compare_functions(spec, b, cur_funcs):
                 lines.append((NOTE, f"  {script}: not in {spec['ba2']} now or in the baseline (check the path)"))
             else:
                 lines.append((SKIP, f"  {script}: not in {spec['ba2']} now, and not in the baseline ({missing}). Check "
-                                    f"the path; if it's right, an update since the snapshot removed the script"))
+                                    f"the path; if it's right, an update removed the script"))
             continue
         new = []
         for fname in names:
@@ -486,8 +486,8 @@ def compare_functions(spec, b, cur_funcs):
                                         f"the name; {unlisted})"))
                 else:
                     lines.append((SKIP, f"  {script}: function {fname}() not found now, and not in the baseline "
-                                        f"({missing}). Check the name ({unlisted}); if it's right, an update since "
-                                        f"the snapshot removed the function"))
+                                        f"({missing}). Check the name ({unlisted}); if it's right, an update "
+                                        f"removed the function"))
             elif old is None:
                 new.append(f"{fname}()")
             elif cur[fname] != old:
@@ -510,8 +510,7 @@ def new_records(name, edids, now_records):
                             f"relies on by hand before you run snapshot --force"))
     if gone:
         lines.append((SKIP, f"  {name}: {', '.join(gone)} not found now, and not in the baseline ({missing}). Check "
-                            f"each Editor ID and type; if they're right, an update since the snapshot removed the "
-                            f"record"))
+                            f"each Editor ID and type; if they're right, an update removed the record"))
     return lines
 
 
