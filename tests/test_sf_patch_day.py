@@ -3639,15 +3639,30 @@ class TestSFSERefuses(Temp):
                          dlls.NEEDS_AL)
         self.assertEqual(self.judge(sfse=old, sfse_required=new, compatible=[V300])["verdict"], dlls.NEEDS_SFSE)
 
-    def test_address_library_before_version_list(self):
-        """SFSE stops at the missing file; the report also says that the file alone won't be enough."""
-        r = self.judge(al=False, address=4, compatible=[V244])
-        self.assertEqual(r["verdict"], dlls.NEEDS_AL)
-        self.assertIn("lists only 1.16.244, so SFSE will still refuse it", r["reason"])
-        self.assertIn("until its author releases an update", r["what_to_do"])
+    def test_locked_before_missing_address_library(self):
+        """(0.9.0) A plugin SFSE refuses anyway is LOCKED, with or without the Address Library file."""
+        for al in (True, False):
+            with self.subTest(al=al):
+                r = self.judge(al=al, address=4, compatible=[V244])
+                self.assertEqual(r["verdict"], dlls.LOCKED)
+                self.assertTrue(r["reason"].startswith("lists only 1.16.244"), r["reason"])
+                self.assertEqual(r["what_to_do"], dlls.WHAT_TO_DO[dlls.LOCKED])
+                self.assertEqual(self.judge(al=al, address=2, structure=8, compatible=[V244])["verdict"], dlls.LOCKED)
         r = self.judge(al=False, address=4, structure=8)
-        self.assertNotIn("still refuse", r["reason"])
+        self.assertEqual(r["verdict"], dlls.NEEDS_AL)
         self.assertEqual(r["what_to_do"], dlls.WHAT_TO_DO[dlls.NEEDS_AL])
+
+    def test_report_with_locked_and_missing_address_library(self):
+        """(0.9.0) Both kinds in one report: each has its own verdict, RESULT counts both, and the exit code is 2."""
+        write(self.p("Both", "Locked.dll"), mk.sfse_plugin(name="Locked", address=4, compatible=[V244]))
+        write(self.p("Both", "Waits.dll"), mk.sfse_plugin(name="Waits", address=4, structure=8))
+        code, out = run("dlls", "--game-version", "1.16.300", self.p("Both"))
+        self.assertRegex(out, r"(?m)^LOCKED +Locked\.dll$")
+        self.assertRegex(out, r"(?m)^NEEDS ADDRESS LIBRARY +Waits\.dll$")
+        self.assertEqual(out.count("why: uses Address Library; versionlib-1-16-300-0.bin was not found"), 1)
+        self.assertIn("RESULT: some plugins are locked to other game versions (locked: 1, needs address library: 1)",
+                      out)
+        self.assertEqual(code, 2)
 
     def test_old_address_library_flag_needs_the_file(self):
         self.assertEqual(self.judge(al=False, address=2, compatible=[V300])["verdict"], dlls.NEEDS_AL)

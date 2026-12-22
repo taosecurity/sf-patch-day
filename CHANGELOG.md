@@ -11,6 +11,10 @@
 - A baseline now records which sf-pex-tools version took it. New JSON key `unreadable_count` under `pyinstaller`.
 - The docs and the "not found" message name sf-pex-tools 0.4.0. Version 0.1.0 and newer still work.
 
+### Changed
+
+- `dlls` says LOCKED for a plugin that SFSE refuses on this game version, also when its Address Library file is missing. 0.7.0, 0.8.0 and 0.8.1 said NEEDS ADDRESS LIBRARY for it, although SFSE refuses it with or without that file. Such a plugin now gives exit 2 instead of 1. A plugin that only waits for the file still says NEEDS ADDRESS LIBRARY, and the RESULT line counts both.
+
 ### Example
 
 Made-up files. The mods file says `record` for `records`, the snapshot was taken with sf-pex-tools 0.2.0, and the check ran with 0.4.0:

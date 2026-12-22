@@ -167,10 +167,10 @@ Then it gives one verdict per DLL:
 | Verdict | What it means | What to do |
 |---|---|---|
 | WORKS | It lists this game version, or it's version independent and what it needs is present. | Nothing. |
-| NEEDS ADDRESS LIBRARY | It finds the game's code through Address Library (either format), and the file for this version isn't installed. This comes first even when SFSE would also refuse the plugin for its version list, and then the reason says so. | Install the new Address Library file when it's released, or turn the plugin off if the reason says the file won't be enough. |
+| NEEDS ADDRESS LIBRARY | It finds the game's code through Address Library (either format), and the file for this version isn't installed. | Install the new Address Library file when it's released. |
 | MAY FAIL | Its version data says it finds the game's code by searching for byte patterns, so SFSE loads it on any version. | It works only if those patterns are unchanged (or, with no pattern-scan signs, if its fixed addresses still fit): test it, or check its page. |
 | NEEDS NEWER SFSE | It asks for a newer SFSE than the one installed. | Update SFSE. |
-| LOCKED | SFSE refuses it: it doesn't list this version and isn't version independent, SFSE blocks that plugin (or an old version of it) by name, or its version data is damaged (format 0, or no plugin name). | Turn it off until its author releases an update or a fixed build. |
+| LOCKED | SFSE refuses it: it doesn't list this version and isn't version independent, SFSE blocks that plugin (or an old version of it) by name, or its version data is damaged (format 0, or no plugin name). A plugin that also lacks its Address Library file is LOCKED too, because SFSE refuses it with or without that file. | Turn it off until its author releases an update or a fixed build. |
 | NOT AN SFSE PLUGIN | No SFSE version data (an ASI plugin, a helper DLL, a proxy DLL, or SFSE itself). | Not judged. |
 | UNREADABLE | Damaged, or not a Windows DLL. | Download it again. |
 
@@ -187,6 +187,14 @@ Game version: 1.16.250 (given with --game-version)
 SFSE: NOT FOUND for this game version (sfse_1_16_250.dll is missing). Every SFSE plugin waits for an SFSE update from its authors.
 Address Library: versionlib-1-16-250-0.bin NOT FOUND in the folders checked (plugins that use it wait for its update)
 
+LOCKED                 MyMod.dll
+    'MyMod' by MyName, plugin version 2; Address Library; no structure promise
+    framework: can't tell (no CommonLibSF or SFSE source signs); Address Library: yes (version data, versionlib file name, Address Library text)
+    framework hints: its own Address Library reader text: "Address Library not found: ", "Unsupported Address Library file: "; its own game version check text: "Only game version 1.16.244 is supported; not patching"; PDB name MyMod.pdb; RTTI families std 30, other 1
+    risk evidence (not a verdict): code patching (VirtualProtect, FlushInstructionCache) [most SFSE plugins have this (SFSE's hooks need it)]
+    file names in its text: MyMod.log, versionlib-{}-{}-{}-0.bin (it can write files: CreateFileW, CreateDirectoryW, std::_Fiopen)
+    why: lists only 1.16.244 (it uses Address Library but makes no structure promise, so SFSE treats it as locked)
+    what to do: SFSE refuses it on this game version: turn it off until its author releases an update
 LOCKED                 NewModC.dll
     'NewModC' by AuthorC, plugin version 7.0.0; fixed addresses; no structure promise
     framework: plain SFSE (1 SFSE source path; no CommonLibSF signs); Address Library: no signs
@@ -203,19 +211,11 @@ NEEDS ADDRESS LIBRARY  NewModB.dll
     DLL names in its text: OtherModA.dll, OtherModB.dll, xinput1_3.dll, XINPUT1_4.dll, xinput9_1_0.dll (it can load DLLs: LoadLibraryA, LoadLibraryW, GetProcAddress)
     why: uses Address Library; versionlib-1-16-250-0.bin was not found
     what to do: install the Address Library file for this game version when its author releases it
-NEEDS ADDRESS LIBRARY  MyMod.dll
-    'MyMod' by MyName, plugin version 2; Address Library; no structure promise
-    framework: can't tell (no CommonLibSF or SFSE source signs); Address Library: yes (version data, versionlib file name, Address Library text)
-    framework hints: its own Address Library reader text: "Address Library not found: ", "Unsupported Address Library file: "; its own game version check text: "Only game version 1.16.244 is supported; not patching"; PDB name MyMod.pdb; RTTI families std 30, other 1
-    risk evidence (not a verdict): code patching (VirtualProtect, FlushInstructionCache) [most SFSE plugins have this (SFSE's hooks need it)]
-    file names in its text: MyMod.log, versionlib-{}-{}-{}-0.bin (it can write files: CreateFileW, CreateDirectoryW, std::_Fiopen)
-    why: uses Address Library; versionlib-1-16-250-0.bin was not found. It also lists only 1.16.244, so SFSE will still refuse it once that file is there
-    what to do: turn it off until its author releases an update: the Address Library file alone won't be enough
 ...
 
 Frameworks: CommonLibSF 5, plain SFSE 6, can't tell 7
 Risk evidence: network 2, process launch 3, runtime DLL loading 10, code patching 17 (of 18 DLLs read)
-RESULT: some plugins are locked to other game versions; SFSE for this game version is missing (locked: 7, needs address library: 7, may fail: 4)
+RESULT: some plugins are locked to other game versions; SFSE for this game version is missing (locked: 8, needs address library: 6, may fail: 4)
 ```
 
 Options:
@@ -814,7 +814,7 @@ folders and shows them only to programs it starts:
 | Code | dlls | drift check |
 |---|---|---|
 | 0 | Every plugin checked works. | No change. |
-| 1 | Some plugins need Address Library (even if SFSE would then refuse them too), may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped (such as for a record, function or replaced script the baseline doesn't hold); or a WARN (copies of a file, or a key in the mods file that isn't known). |
+| 1 | Some plugins need Address Library, may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped (such as for a record, function or replaced script the baseline doesn't hold); or a WARN (copies of a file, or a key in the mods file that isn't known). |
 | 2 | SFSE refuses at least one plugin (LOCKED), or the install is Game Pass and an SFSE plugin was checked (SFSE doesn't run there; with no plugin checked, Game Pass alone gives 0). | Rebuild: something your mod uses changed. |
 | 3 | A file couldn't be read, or the command was wrong. | A file couldn't be read, or the command was wrong. |
 

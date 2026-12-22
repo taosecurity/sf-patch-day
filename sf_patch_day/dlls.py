@@ -190,8 +190,6 @@ MAY_FAIL_NO_SIGNS = ("version independent by its version data's signature-scan c
 MAY_FAIL_NO_SIGNS_TODO = ("SFSE loads it, but it may use fixed addresses that changed on this version. Test it, or "
                           "check its page")
 BROKEN_TODO = "SFSE refuses it on every game version: turn it off and ask its author for a fixed build"
-NEEDS_AL_LOCKED_TODO = ("turn it off until its author releases an update: the Address Library file alone won't be "
-                        "enough")
 OLD_VERSION_TODO = "SFSE refuses this old version on every game version: update the plugin"
 LISTS_ONLY = "lists only "  # starts the reason of a plugin locked by its version list
 
@@ -260,18 +258,13 @@ def _ruling(block, target, al_present, sfse_version, scan_signs):
         and not block["reserved_breaking"] and block["name"] not in SFSE_NEVER_INDEPENDENT
     listed = pe.pack_version(*target) in block["compatible"]
     uses_al = bool(a & (pe.ADDR_LIB | pe.ADDR_LIB2))
-    locked = not independent and not listed
-    why = LISTS_ONLY + (", ".join(pe.version_text(v) for v in block["compatible"]) or "no versions")
-    if uses_al and not al_present:
-        missing = f"uses Address Library; {al_file_name(target)} was not found"
-        if locked:
-            return answer(NEEDS_AL, f"{missing}. It also {why}, so SFSE will still refuse it once that file is there",
-                          NEEDS_AL_LOCKED_TODO)
-        return answer(NEEDS_AL, missing)
-    if locked:
+    if not independent and not listed:  # before the Address Library file: SFSE refuses it with or without that file
+        why = LISTS_ONLY + (", ".join(pe.version_text(v) for v in block["compatible"]) or "no versions")
         if a & pe.ADDR_LIB2 and not s & (pe.STRUCT_NONE | pe.STRUCT_1_14_70):
             why += " (it uses Address Library but makes no structure promise, so SFSE treats it as locked)"
         return answer(LOCKED, why)
+    if uses_al and not al_present:
+        return answer(NEEDS_AL, f"uses Address Library; {al_file_name(target)} was not found")
     if sfse_version is not None and block["sfse_required"] > sfse_version:
         return answer(NEEDS_SFSE, f"asks for SFSE {pe.version_text(block['sfse_required'])}, "
                                   f"installed SFSE is {pe.version_text(sfse_version)}")
