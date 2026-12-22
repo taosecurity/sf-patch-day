@@ -523,7 +523,7 @@ def _finding_lists(r):
 
 
 def _signature_changed(a, b):
-    keys = ["embedded", "signer", "organization", "issuer"]
+    keys = ["embedded", "signer", "organization", "issuer", "ambiguous"]
     # A file inside a zip is never checked, so "not checked" against a checked status isn't a change.
     if "not checked" not in (a["status"], b["status"]):
         keys.append("status")
@@ -643,8 +643,9 @@ def compare_report(rep, show_all=False):
         lines.append(f"  link time: {_when(t['old'])} -> {_when(t['new'])}" if t["old"] != t["new"] else
                      f"  link time: {_when(t['new'])} in both")
         s = p["signature"]
-        lines.append(f"  signature: {_signature_words(s['old'])} -> {_signature_words(s['new'])}" if s["changed"]
-                     else f"  signature: {_signature_words(s['new'])}; signer the same")
+        was, now = _signature_words(s["old"]), _signature_words(s["new"])
+        lines.append(f"  signature: {was} -> {now}" if was != now else f"  signature: {now} in both" + (
+            "; the organization or issuer in the certificate differs" if s["changed"] else ""))
         for word, key in (("added", "added"), ("removed", "removed")):
             if p["imports"][key]:
                 lines.append(f"  imports {word} ({len(p['imports'][key])}): {_cut(p['imports'][key], show_all)}")

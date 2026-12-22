@@ -701,6 +701,31 @@ class TestCompare(Temp):
         code, text = run("scan", "--compare", one, two, "--log", os.path.join(self.tmp, "log.txt"))
         self.assertEqual(code, 0)
 
+    def test_signature_words_claim_no_more_than_was_checked(self):
+        def signed(extra, org="Small Shop", **more):
+            blob = mk.signature_blob("Small Shop", org, "Real CA", b"\x05", **more)
+            return mk.signed_pe(mk.pe_file(extra=extra), blob)
+
+        def line(old, new):
+            text = run("scan", "--compare", old, new)[1]
+            self.assertNotIn("signer the same", text)
+            return next(x.strip() for x in text.splitlines() if x.startswith("  signature: "))
+
+        twin = [("Big Famous Corp", "Big Famous Corp", "Real CA", b"\x05")]
+        a = self.zip("a.zip", {"t.exe": signed(b"one", extra_certs=twin)})
+        b = self.zip("b.zip", {"t.exe": signed(b"two", extra_certs=twin)})
+        self.assertTrue(line(a, b).endswith("(a sign the signature was tampered with), not checked in both"))
+        plain = self.zip("c.zip", {"t.exe": signed(b"three")})
+        other = self.zip("d.zip", {"t.exe": signed(b"four", org="Other Shop")})
+        self.assertEqual(line(plain, other), "signature: signed, Small Shop (not confirmed), not checked in both; the "
+                                             "organization or issuer in the certificate differs")
+        # Windows checked the old side and found it changed after signing; the new side is in a zip.
+        self.put(os.path.join("old", "t.exe"), signed(b"one"))
+        with mock.patch.object(sign, "verify", return_value=("modified", "changed after it was signed", 1, None)):
+            self.assertEqual(line(os.path.join(self.tmp, "old"), plain),
+                             "signature: signed, Small Shop (not confirmed), modified -> signed, Small Shop (not "
+                             "confirmed), not checked")
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

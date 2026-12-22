@@ -666,7 +666,7 @@ CHANGED  SomeTool.exe (51,673,497 -> 51,673,739 bytes)
   SHA-256 old fb0584bf2d81619716229150c58aaeb08d47c0e763da15a4cee0a6f8905cbf4a
   SHA-256 new 90ac5c8e4f50bf4347083e26f8529e658ac8ee55b46ebeb3c393eabb12f44e2a
   link time: 2026-11-19 23:28:00 UTC in both
-  signature: unsigned; signer the same
+  signature: unsigned in both
   imports: the same
   findings: the same
   how sure: .NET single-file app: the .NET code bundled inside wasn't read (a self-contained app also carries all of .NET, network parts included), so its network use can't be seen here; it loads DLLs at run time, so it can reach functions that aren't in its imports; static signs show what it could do, not what it does
