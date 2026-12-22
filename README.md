@@ -318,7 +318,8 @@ pattern text inside a longer string, leaves none. The verdict is still SFSE's ru
 DLL holds text from Dear ImGui, CommonLibSF or spdlog, a `whose code` line names the risk imports and file-writing
 imports that library is known to use. It is a hint, not proof: the plugin's own code can use the same imports. Two
 more lines list the file and DLL names found as text in the DLL, without their folders, beside what it can write or
-load. Each of the three lines shows only when it has something to say, as in the [Example](#example). `scan` doesn't
+load. A message can end in a file name too, so text with spaces counts as a name only when no word after a space starts
+with a lowercase letter (`User Data.json`, but not `Failed to load config.ini`). Each of the three lines shows only when it has something to say, as in the [Example](#example). `scan` doesn't
 show them.
 
 **Framework hints.** For a DLL whose framework is "can't tell", a `framework hints` line lists what could still place

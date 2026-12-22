@@ -190,7 +190,7 @@ def text_names(data):
         for m in rx.finditer(data):
             name = re.split(r"[\\/]", m.group(0).decode(encoding))[-1]
             hit = _NAME.fullmatch(name)
-            if hit:
+            if hit and not re.search(" [a-z]", name):  # "Failed to load config.ini" is a message, not a name
                 (dlls if hit[1].lower() == "dll" else files).setdefault(name.lower(), name)
     return [files[k] for k in sorted(files)], [dlls[k] for k in sorted(dlls)]
 
