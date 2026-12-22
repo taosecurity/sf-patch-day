@@ -214,9 +214,9 @@ def refuse_game_folder(out, data):
                                f"your own folder, next to your mod's source.")
 
 
-NOT_FOR_OUTPUT = (".esm", ".esp", ".esl", ".ba2", ".zip", ".7z", ".rar", ".strings", ".dlstrings", ".ilstrings",
-                  ".pex", ".psc", ".dll", ".exe", ".asi", ".bat", ".cmd", ".com", ".hta", ".js", ".msi", ".ps1",
-                  ".psm1", ".py", ".pyw", ".scr", ".sh", ".sys", ".vbs", ".wsf")
+# The only endings --log, -o and --saved write to; a name with no ending is taken too.
+OUTPUT_ENDINGS = (".txt", ".log", ".json", ".md", ".csv")
+OUTPUT_NAMES = ".txt, .log, .json, .md or .csv"
 INPUT_OPTIONS = ("catalog", "saved", "mods", "baseline", "plugin")
 
 
@@ -231,8 +231,8 @@ def _same_target(a, b):
 
 
 def check_output(args):
-    """Refuses a --log, -o/--out or creations --saved path that would destroy something: a game, mod or program file name (.esm, .ba2,
-    .dll, .exe and the like), a folder, on Windows a file-stream name (a colon in the name), or a file that is also one of the run's
+    """Refuses a --log, -o/--out or creations --saved path that would destroy something: a name with an ending that isn't
+    in OUTPUT_ENDINGS (a plugin, a game save, a program), a folder, on Windows a file-stream name (a colon in the name), or a file that is also one of the run's
     inputs (the same file in other letter case, through a .. segment, a trailing dot, or a link). Nothing is written
     first."""
     ins = [getattr(args, n) for n in INPUT_OPTIONS if isinstance(getattr(args, n, None), str)]
@@ -247,8 +247,8 @@ def check_output(args):
         why = None
         if os.path.isdir(path):
             why = "is a folder, not a file"
-        elif os.path.splitext(name.rstrip(". "))[1].lower() in NOT_FOR_OUTPUT:
-            why = "has the name of a plugin, archive, script or program, which a report never is"
+        elif os.path.splitext(name.rstrip(". "))[1].lower() not in ("",) + OUTPUT_ENDINGS:
+            why = f"doesn't end in {OUTPUT_NAMES} (a name with no ending is fine too)"
         elif os.name == "nt" and ":" in os.path.splitdrive(path)[1]:
             why = "has a colon in the file name (Windows would write to a hidden stream)"
         elif getattr(args, "compare", False) and any(os.path.isdir(p) and inside(path, p) for p in args.paths):

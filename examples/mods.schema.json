@@ -14,6 +14,7 @@
    "propertyNames": {"pattern": "^[^\\\\/]+\\.(esm|esp|esl|ESM|ESP|ESL)$"},
    "additionalProperties": {
     "type": "object",
+    "additionalProperties": false,
     "properties": {
      "used_by": {"type": "array", "items": {"type": "string"}, "description": "Your mods or parts that rely on this master."},
      "ba2": {"type": "string", "description": "The archive holding the master's scripts (needed for functions)."},
@@ -22,6 +23,7 @@
       "items": {
        "type": "object",
        "required": ["edid"],
+       "additionalProperties": false,
        "properties": {
         "edid": {"type": "string", "description": "The record's Editor ID."},
         "type": {"type": "string", "minLength": 4, "maxLength": 4, "description": "Record type, such as QUST. When every record has one, scanning is much faster."},

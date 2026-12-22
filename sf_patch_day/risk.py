@@ -233,13 +233,13 @@ def whose_lines(whose, risk):
              if set(whose["hash_imports"]) & set(lib["imports"]) else "") for lib in whose["libraries"]) +
             " (found in this DLL; the plugin's own code can use the same imports)")
     loading = risk["dll_loading"]["imports"]
-    if _names(loading) == ["GetProcAddress"]:  # by itself it loads nothing: it finds a function in a loaded DLL
-        loading = []
-    for what, names, verb, imports in (("file", whose["file_names"], "write", whose["write_imports"]),
-                                       ("DLL", whose["dll_names"], "load", loading)):
+    # By itself GetProcAddress loads nothing: it finds a function in a DLL that is already loaded.
+    load = "find functions by name" if _names(loading) == ["GetProcAddress"] else "load DLLs"
+    for what, names, can, imports in (("file", whose["file_names"], "write files", whose["write_imports"]),
+                                      ("DLL", whose["dll_names"], load, loading)):
         if names and imports:
             out.append(f"    {what} names in its text: {_cut(names, shown=NAMES_SHOWN)} "
-                       f"(it can {verb} {what}s: {_cut(_names(imports))})")
+                       f"(it can {can}: {_cut(_names(imports))})")
     return out
 
 

@@ -33,7 +33,7 @@ MAX_NAME = 1024
 
 TYPES = {"s": "entry script", "m": "module", "M": "package", "z": "Python module archive (PYZ)", "b": "binary",
          "x": "data", "o": "option", "l": "splash", "n": "link", "d": "dependency", "Z": "zip"}
-OWN_PREFIXES = ("pyiboot", "pyi_rth_", "pyimod", "_pyi_rth", "pyi_")  # PyInstaller's own startup scripts
+OWN_PREFIXES = ("pyiboot", "pyi_rth_", "pyimod", "_pyi_rth")  # PyInstaller's own startup scripts
 
 NETWORK_MODULES = ("urllib.request", "http.client", "socket", "ssl", "ftplib", "smtplib", "xmlrpc.client",
                    "requests", "urllib3", "httpx", "aiohttp", "websocket", "websockets", "webview", "pycurl",
@@ -246,6 +246,16 @@ REMOVED_STDLIB = {name: minor for minor, names in {
     12: "distutils asyncore asynchat imp smtpd",
     13: "aifc audioop cgi cgitb chunk crypt imghdr mailcap msilib nis nntplib ossaudiodev pipes sndhdr spwd sunau "
         "telnetlib uu xdrlib lib2to3"}.items() for name in names.split()}
+# Modules that Python added after 3.8, by the first 3.x version that has them (from each version's
+# stdlib_module_names). In a bundle of an older version, a module with such a name is the app's or a library's, and in
+# a newer one it's Python's own, whatever Python runs the scan.
+ADDED_STDLIB = {name: minor for minor, names in {
+    9: "graphlib zoneinfo _zoneinfo _aix_support _bootsubprocess", 11: "tomllib _tokenize _typing",
+    12: "_pydatetime _pylong _sha2 _wmi",
+    13: "_android_support _apple_support _colorize _interpchannels _interpqueues _interpreters _ios_support "
+        "_opcode_metadata _pyrepl _suggestions _sysconfig",
+    14: "annotationlib compression _ast_unparse _hmac _py_warnings _remote_debugging _types _zstd"}.items()
+    for name in names.split()}
 # The scanning Python's own list, plus PyInstaller's own modules.
 STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | {
     "__main__", "_pyi_rth_utils", "pyimod01_archive", "pyimod02_importers", "pyimod03_ctypes", "pyimod04_pywin32",
@@ -257,6 +267,8 @@ def _is_stdlib(top, pyver):
     """Whether a top-level module name is Python's (or PyInstaller's) own in a bundle of Python pyver ("3.12")."""
     if top in REMOVED_STDLIB:
         return tuple(map(int, pyver.split("."))) < (3, REMOVED_STDLIB[top])
+    if top in ADDED_STDLIB:
+        return tuple(map(int, pyver.split("."))) >= (3, ADDED_STDLIB[top])
     return top in STDLIB
 
 

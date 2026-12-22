@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 Richard Bejtlich
 #
-# Runs the tests on Windows and Linux, with and without the optional sf-pex-tools (its v0.4.0 tag, and
+# Runs the tests on Windows and Linux, with and without the optional sf-pex-tools (its v0.5.1 tag, and
 # v0.1.0, the oldest the tool accepts). On a
 # version tag (v0.1.0), builds the release zip with its SHA-256 checksum and publishes a GitHub release.
 name: tests
@@ -23,7 +23,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.11", "3.13"]
-        pex: ["0.4.0", "0.1.0", "without"]
+        pex: ["0.5.1", "0.1.0", "without"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

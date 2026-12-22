@@ -31,19 +31,19 @@ Don't use it to edit plugins, turn mods on or off, or download anything. It does
 - Python 3.11 or newer (`python --version`). No other packages.
 - Optional, for drift only (init reading the mod's scripts, and the function and replaced-script checks of snapshot
   and check):
-  sf-pex-tools 0.4.0 from https://github.com/taosecurity/sf-pex-tools/releases.
+  sf-pex-tools 0.5.1 from https://github.com/taosecurity/sf-pex-tools/releases.
 
 ## 3. Install
 
 1. Download `sf-patch-day-<version>.zip` and its `.sha256` from https://github.com/taosecurity/sf-patch-day/releases.
    The direct links have a `v` before the version in the tag:
-   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.9.0/sf-patch-day-0.9.0.zip` (add `.sha256`
+   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.9.1/sf-patch-day-0.9.1.zip` (add `.sha256`
    for the checksum file).
-2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.9.0.zip SHA256` (Windows)
-   or `sha256sum sf-patch-day-0.9.0.zip` (Linux). It must match the `.sha256` file.
-3. Unzip it. The zip holds one folder, `sf-patch-day-0.9.0\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
+2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.9.1.zip SHA256` (Windows)
+   or `sha256sum sf-patch-day-0.9.1.zip` (Linux). It must match the `.sha256` file.
+3. Unzip it. The zip holds one folder, `sf-patch-day-0.9.1\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
    `sf_patch_day\` inside. "The unzipped folder" below means that folder.
-4. Optional: unzip sf-pex-tools 0.4.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
+4. Optional: unzip sf-pex-tools 0.5.1 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
 
 ## 4. Prove the install works
 
@@ -56,7 +56,7 @@ python -I tests/test_scan.py
 ```
 
 It must end with `OK` (some tests say `skipped` when sf-pex-tools isn't installed; that's fine). Then
-`python -I sf-patch-day.py --version` prints `sf-patch-day 0.9.0`.
+`python -I sf-patch-day.py --version` prints `sf-patch-day 0.9.1`.
 
 ## 5. Common tasks
 
@@ -106,7 +106,7 @@ copies with their own before `snapshot --force`, and take the new baseline only 
 for. `check` also prints `SKIP` (exit 1) for each function the baseline doesn't hold, such as one added to the
 mods file after the snapshot, and names it. Have the author compare those with the calls in their scripts before
 `snapshot --force`, in the same way. The same goes for each record the baseline doesn't hold, once the master has
-changed since the snapshot: have the author compare it with what the mod relies on. A `SKIP` line that says a name isn't
+changed since the snapshot (also for a record the snapshot didn't find): have the author compare it with what the mod relies on. A `SKIP` line that says a name isn't
 there now and isn't in the baseline means a wrong name or something an update removed: have the author check which. A `WARN` line naming a key in the mods file means a
 misspelled or unknown key: nothing under it is checked, so have the author correct it (`snapshot` and `check` both
 print it). A `CHANGED` line that names another sf-pex-tools version may only mean the script was compiled again:
@@ -182,8 +182,8 @@ is added.
   plain-SFSE plugin with no SFSE source paths compiled in, gives "can't tell": report that as it is, never guess.
 - SFSE doesn't support the Game Pass version of Starfield; dlls says so on Game Pass installs. There, give
   `--game-version`: the Game Pass program file can't be read for its version.
-- `--log`, `-o` and `creations --saved` refuse plugin, archive, script and program names, folders, colon names (on Windows)
-  and input files. A long-path
+- `--log`, `-o` and `creations --saved` take only a name ending in `.txt`, `.log`, `.json`, `.md` or `.csv`, or with no
+  ending. They refuse any other, folders, colon names (on Windows) and input files. A long-path
   prefix (`\\?\`) can slip past the game-folder write check. On Linux, folders that differ only in case
   are not both named (the first in name order is used).
 - drift's replaced-script check compares the master's archive copies only, and says that one changed, not whether

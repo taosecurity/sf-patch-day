@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.9.1 (unreleased)
+
+### Changed
+
+- `--log`, `-o` and `creations --saved` now take only a name that ends in `.txt`, `.log`, `.json`, `.md` or `.csv`, or that has no ending. Any other ending is refused (exit 3) and the file is left alone. 0.9.0 refused a list of plugin, archive, script and program endings and took the rest, so it replaced a game save (`.sfs`) or a backup (`.bak`) without complaint. If a script of yours writes to another ending, give it one of these.
+- The docs and the "not found" message name sf-pex-tools 0.5.1. Version 0.1.0 and newer still work.
+
+### Example
+
+Made-up files. The mods file called `TM_Glob` a `MISC` record when the snapshot was taken, so the baseline doesn't hold it. The update then removed it:
+
+    > .\sf-patch-day.cmd drift check --mods mods.json --baseline baseline.json --data Data
+    NOTE   ExampleCreation.esm: UPDATED (was 370 bytes, 2026-12-22T15:03; now 322 bytes, 2026-12-22T15:03); highest own FormID 000802 -> 000801
+    SKIP     ExampleCreation.esm: TM_Glob not found now, and not in the baseline (added to the mods file after the snapshot, or not found then). Check each Editor ID and type; if they're right, an update since the snapshot removed the record
+    RESULT: no rebuild found, but some checks were skipped (see SKIP above; exit 1)
+
+    > .\sf-patch-day.cmd drift snapshot --mods mods.json -o report.bak --force --data Data
+    RESULT: CANNOT CHECK: -o/--out report.bak doesn't end in .txt, .log, .json, .md or .csv (a name with no ending is fine too). Fix: give -o/--out a new file name in your own folder (for example report.txt); nothing was written.
+
+### Fixes
+
+- `drift check` said only "not found now or in the baseline (check the Editor ID)" about a listed record that the snapshot hadn't found and that the master didn't have now, so it could end in "no rebuild needed". It is a `SKIP` now, which says that an update may have removed the record. 0.9.0 has this bug.
+- The mods file schema (`examples/mods.schema.json`) allowed unknown keys in a master or a record entry, which the tool warns about. It refuses them now. 0.9.0 has this.
+- The refusal of a key written twice in the mods file didn't say which master it was in. 0.9.0 has this.
+- `dlls` didn't list the DLL names in a plugin's text when `GetProcAddress` was its only loading import. It does now, and says that the plugin can find functions by name, not that it can load DLLs. 0.9.0 has this bug.
+- `scan` said "network signs: none found" for a PyInstaller program that it couldn't read, or could read only in part. It now says "none found in what could be read". 0.9.0 has this bug.
+- `scan` didn't search an app's own script whose name starts with `pyi_`, because it took it for PyInstaller's. 0.9.0 has this bug.
+- `scan` told the modules that Python added by the version of Python that ran `scan`, not the program's, so the same program could list other packages. 0.9.0 has this bug.
+- `scan --compare` showed a `how sure` note that was true of one release only without saying which. It now starts with `old:` or `new:`. 0.9.0 has this.
+- `scan --compare` didn't compare names inside a release's top folder when that release spelled the folder in two letter cases (`MyMod/` and `mymod/`), so its files were listed as added and removed. 0.9.0 has this bug.
+- `scan --compare` listed a packed program as changed in how it was made when only the measured figure differed. 0.9.0 has this bug.
+
 ## 0.9.0 (2026-12-22)
 
 ### What's new

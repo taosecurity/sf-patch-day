@@ -21,7 +21,7 @@ give them away, changed, and the output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls
-sf-patch-day 0.9.0 dlls
+sf-patch-day 0.9.1 dlls
 Game version: 1.16.244 (read from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Starfield.exe)
 SFSE: 0.2.21 for this game version found (sfse_1_16_244.dll)
 Address Library: versionlib-1-16-244-0.bin found (C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\SFSE\Plugins)
@@ -103,19 +103,19 @@ needs Python 3.11 or newer.
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the
    installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type
    `python --version`. It should print a version number.
-2. Download `sf-patch-day-0.9.0.zip` and its `.sha256` file from the
+2. Download `sf-patch-day-0.9.1.zip` and its `.sha256` file from the
    [releases page](https://github.com/taosecurity/sf-patch-day/releases) and unzip the zip anywhere. If you want
-   to check the download, run `certutil -hashfile sf-patch-day-0.9.0.zip SHA256` (on Linux,
-   `sha256sum sf-patch-day-0.9.0.zip`) and compare the result with the `.sha256` file.
-3. The zip holds one folder, `sf-patch-day-0.9.0`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
+   to check the download, run `certutil -hashfile sf-patch-day-0.9.1.zip SHA256` (on Linux,
+   `sha256sum sf-patch-day-0.9.1.zip`) and compare the result with the `.sha256` file.
+3. The zip holds one folder, `sf-patch-day-0.9.1`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
    Command Prompt window opens in that folder, ready for the commands in this README.
-4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.9.0`.
+4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.9.1`.
 
 `.\sf-patch-day.cmd` works in both Command Prompt and PowerShell. It only starts `python -I sf-patch-day.py` with the
 options you give it, so on Linux type `python3 -I sf-patch-day.py` instead. To check the install
 fully, run the tests: `python -I tests/test_sf_patch_day.py`, `python -I tests/test_scan.py` and `python -I tests/test_shared_cases.py` (the shared house cases: damaged files, output paths, odd text). Each ends with `OK`.
 
-**Optional, for `drift` script reading and the function and replaced-script checks only:** download [sf-pex-tools 0.4.0](https://github.com/taosecurity/sf-pex-tools/releases)
+**Optional, for `drift` script reading and the function and replaced-script checks only:** download [sf-pex-tools 0.5.1](https://github.com/taosecurity/sf-pex-tools/releases)
 the same way and unzip it into a folder named `sf-pex-tools` next to the `sf-patch-day` folder. You can also point
 to it with `--pex-tools <folder>` or the `SF_PEX_TOOLS` environment variable.
 
@@ -182,7 +182,7 @@ author names changed, output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls --game-version 1.16.250
-sf-patch-day 0.9.0 dlls
+sf-patch-day 0.9.1 dlls
 Game version: 1.16.250 (given with --game-version)
 SFSE: NOT FOUND for this game version (sfse_1_16_250.dll is missing). Every SFSE plugin waits for an SFSE update from its authors.
 Address Library: versionlib-1-16-250-0.bin NOT FOUND in the folders checked (plugins that use it wait for its update)
@@ -320,7 +320,7 @@ imports that library is known to use. It is a hint, not proof: the plugin's own 
 line also covers seven `bcrypt.dll` functions that CommonLibSF's hash code calls. They work out a SHA-512 hash and
 don't use the network. They are put down to CommonLibSF only when the DLL imports all seven. Two
 more lines list the file and DLL names found as text in the DLL, without their folders, beside what it can write or
-load (`GetProcAddress` alone doesn't load a DLL, so it doesn't bring up the DLL line). A message can end in a file name too, so text with spaces counts as a name only when no word after a space starts
+load. A DLL whose only loading import is `GetProcAddress` gets "it can find functions by name" instead of "it can load DLLs", because that function alone loads no DLL. A message can end in a file name too, so text with spaces counts as a name only when no word after a space starts
 with a lowercase letter (`User Data.json`, but not `Failed to load config.ini`). Each of the three lines shows only when it has something to say, as in the [Example](#example). `scan` doesn't
 show them.
 
@@ -434,12 +434,13 @@ sf-pex-tools. An update since the snapshot may have changed a function's argumen
 that. So compare each named function with the calls in your scripts by hand first, rebuild if you need to, and then
 run `snapshot --force`. A record you add to `records` after the snapshot gets the same `SKIP` once the master has
 changed since the snapshot, and so do the records of a master you add: compare each named record with what your mod
-relies on, such as its copy of the record. When such a function or record isn't in the master now either, the `SKIP`
-line says so: check the name, and if it's right, the update removed it.
+relies on, such as its copy of the record. A listed record that the snapshot looked for and didn't find (a wrong Editor
+ID or type, for example) gets the same `SKIP`, once the master has changed. When such a function or record isn't in the
+master now either, the `SKIP` line says so: check the name, and if it's right, the update removed it.
 
 Names are matched the way the game matches them: Editor IDs, script paths and function names ignore case, and
-record types are read in upper case. A record, stage, script or function that is missing now and was also missing
-when you took the baseline is a `NOTE` (check the name), not a rebuild. A baseline taken before 0.8.1 doesn't hold the
+record types are read in upper case. A stage, script or function that is missing now and was also missing
+when you took the baseline is a `NOTE` (check the name), not a rebuild. A record in that state is a `SKIP` (see above). A baseline taken before 0.8.1 doesn't hold the
 functions it missed, so those get a `SKIP`. `snapshot` already names the records it
 can't find on its summary line, and `check` compares records again only after the master changed, so check the
 snapshot's line for typos.
@@ -678,7 +679,7 @@ reads files, folders and zips; in folders and zips it reads every `.exe` and `.d
 
 ```
 > .\sf-patch-day.cmd scan "D:\Downloads\SomeTool\SomeTool.exe"
-sf-patch-day 0.9.0 scan
+sf-patch-day 0.9.1 scan
 Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
 
 == SomeTool.exe
@@ -736,7 +737,7 @@ What each line means:
   or check that they are whole. That includes Python code that a program keeps in files outside the module archive.
 - **network signs:** a one-line summary. "web addresses only" usually means a home page or help link. "network signs
   in other bundled Python packages" can come from a library or from the app's own code: the PyInstaller lines name the
-  packages.
+  packages. "none found in what could be read" means a PyInstaller program couldn't be read, or only in part.
 - **how sure:** what limits the evidence, such as a packed file, a .NET program, or bundled Python code that
   couldn't be read.
 
@@ -751,12 +752,13 @@ instead of the first 15; `--list-bundle` lists a PyInstaller program's contents.
 `scan --compare <old> <new>` takes two zips or two folders (or one of each), such as a tool's last release and its new
 one. It lists the files added, removed and changed by SHA-256. For each changed program it lists the imports added and
 removed, the link time, the signature, the findings that changed and `how sure`. Usually harmless addresses
-(certificates, schemas, licenses) that were added or removed are only counted, on their own line. A real run on two releases of one of
+(certificates, schemas, licenses) that were added or removed are only counted, on their own line. A `how sure` note that is
+true of one release only starts with `old:` or `new:`. A real run on two releases of one of
 our tools, with the names changed and the output shortened:
 
 ```
 > .\sf-patch-day.cmd scan --compare SomeTool-1.0.0.zip SomeTool-1.0.1.zip
-sf-patch-day 0.9.0 scan --compare
+sf-patch-day 0.9.1 scan --compare
 Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
 old: SomeTool-1.0.0.zip
 new: SomeTool-1.0.1.zip
@@ -777,8 +779,8 @@ CHANGED  SomeTool.exe (51,673,497 -> 51,673,739 bytes)
 RESULT: COMPARED: 0 added, 0 removed, 5 changed, 5 unchanged (evidence only, not a verdict)
 ```
 
-When a side keeps all its files in one top folder (often named by version) and more names match without it, names are
-compared inside that folder, and the report says so. Added programs and zips aren't looked into: run `scan` on them.
+When a side keeps all its files in one top folder (often named by version; letter case doesn't count) and more names
+match without it, names are compared inside that folder, and the report says so. Added programs and zips aren't looked into: run `scan` on them.
 For a changed zip inside a release, only its size and hash are given: run `scan --compare` on its old and new copy. `--json`
 gives `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each with `program`: `link_time`, `signature`,
 `imports`, `findings`, `harmless_addresses` (the numbers `added` and `removed`), `how_sure` and `problems`), `unchanged`, `summary`, `problems` and `exit`. A program that holds
@@ -865,10 +867,11 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
 - `scan` shows what a program could do, not what it does. A packed program, or one that loads code at run time, can hide more than its imports and text show. It reads a PyInstaller app's scripts as text and doesn't decompile them, and it doesn't look inside installers or .NET single-file bundles.
 - `scan` checks only embedded signatures, and only on Windows. Windows' own files, signed through catalogs, show as not signed.
 - It doesn't download updates, and it doesn't turn plugins off for you.
-- `--log`, `-o` and `creations --saved` refuse a path that names a plugin, archive, script or program file (such as
-  `.esm`, `.ba2`, `.pex`, `.exe`, `.dll`, `.cmd` or `.ps1`), a folder, a name with a colon (on Windows), or one of
-  the input files; `--log` also refuses the other file the run writes, and with
-  `scan --compare` any place inside a folder being compared. Give a new `.txt`, `.log` or `.json` name instead.
+- `--log`, `-o` and `creations --saved` write only to a name that ends in `.txt`, `.log`, `.json`, `.md` or `.csv`, or
+  that has no ending. They refuse any other ending, a folder, a name with a colon (on Windows), and one of the input
+  files; `--log` also refuses the other file the run writes, and with `scan --compare` any place inside a folder being
+  compared.
+- In a PyInstaller program built from Python 2, `scan` can miss the network names `requests`, `socket` and `websocket`.
 - A Windows long-path prefix (`\\?\`) is not treated as the same folder as the plain spelling, so the check that
   stops a write into the game folder can miss it.
 - On Linux, when two folders differ only in letter case (`Data/SFSE/Plugins` and `Data/sfse/Plugins`),

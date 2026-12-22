@@ -557,10 +557,10 @@ def _listing(path, side):
 
 def _inside_top(files):
     """(files named from inside the one top folder that holds them all, that folder's name), or None."""
-    tops = {name.split("/", 1)[0] if "/" in name else None for name, _item in files.values()}
-    if len(tops) != 1 or None in tops:
+    tops = [name.split("/", 1)[0] if "/" in name else None for name, _item in files.values()]
+    if None in tops or len({t.lower() for t in tops}) != 1:  # letter case counts for nothing, as with the file names
         return None
-    return {k.split("/", 1)[1]: (n.split("/", 1)[1], i) for k, (n, i) in files.items()}, tops.pop()
+    return {k.split("/", 1)[1]: (n.split("/", 1)[1], i) for k, (n, i) in files.items()}, tops[0]
 
 
 def _line_up(old, new):
@@ -579,7 +579,10 @@ def _added_removed(old, new):
 
 def _finding_lists(r):
     """{what: [values]} for one program's findings."""
-    out = {"what it is": [r["what"]], "how it was made": [b["text"] for b in r["built_with"]],
+    # A packed section's measured figure differs with every build: not a change in how it was made.
+    made = [re.sub(r" \(\d\.\d bits per byte\)", "", b["text"]) if b["key"] == "packed" else b["text"]
+            for b in r["built_with"]]
+    out = {"what it is": [r["what"]], "how it was made": made,
            "risk kinds": risk.found_kinds(r["risk"]), "code patching library text": r["risk"]["code_patching"]["text"],
            "network signs": r["network_signs"], "exports": r["full"]["exports"]}
     for key, title in TEXT_KINDS:
@@ -719,6 +722,12 @@ def _signature_words(s):
     return f"signed, {name}{'' if s['signer_confirmed'] else ' (not confirmed)'}, {s['status']}"
 
 
+def _both_notes(notes):
+    """Both releases' how sure notes: one that only one release has says which."""
+    old, new = notes["old"], notes["new"]
+    return [x if x in old and x in new else f"{'new' if x in new else 'old'}: {x}" for x in dict.fromkeys(new + old)]
+
+
 def compare_report(rep, show_all=False):
     lines = ["Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a "
              "verdict.", f"old: {rep['old']}", f"new: {rep['new']}"]
@@ -769,7 +778,7 @@ def compare_report(rep, show_all=False):
                          f"{harmless_urls['removed']} removed")
         lines += [f"  NOTE: {x}" for x in p["problems"]]
         # "The same" is only as good as what was read: say what wasn't, for either side.
-        lines.append(f"  how sure: {'; '.join(dict.fromkeys(p['how_sure']['new'] + p['how_sure']['old']))}")
+        lines.append(f"  how sure: {'; '.join(_both_notes(p['how_sure']))}")
     for p in rep["problems"]:
         lines.append(f"PROBLEM: {p['path']}: {p['problem']}")
     if any(f["file"].lower().endswith(KINDS_OF_FILE + (".zip",)) for f in rep["added"]):
@@ -854,9 +863,12 @@ def text_report(rep, show_strings=False, list_bundle=False):
         if b:
             lines += _bundle_lines(b, show_strings, list_bundle)
         signs = r["network_signs"]
-        unread = any(b["key"] == "dotnet_bundle" for b in r["built_with"])
+        unread = any(x["key"] == "dotnet_bundle" for x in r["built_with"])
         if not signs and unread:
             lines.append("  network signs: none found in the launcher; the .NET code bundled inside wasn't checked")
+        elif not signs and (any(x["key"] == "pyinstaller_unreadable" for x in r["built_with"]) or
+                            b and (b["unreadable"] or b["cut"])):
+            lines.append("  network signs: none found in what could be read")
         elif not signs:
             lines.append("  network signs: none found")
         elif signs == ["web addresses"]:

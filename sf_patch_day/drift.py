@@ -40,8 +40,7 @@ def load_mods(path):
         d = dict(items)
         if len(d) < len(items):
             names = [k for k, _v in items]
-            repeated.extend(f'the key "{k}" is written twice in the same place, and only the last one would count: put '
-                            f'what both hold under one' for k in d if names.count(k) > 1)
+            repeated.extend((d, k) for k in d if names.count(k) > 1)
         return d
     try:
         with open(path, encoding="utf-8") as f:
@@ -54,7 +53,13 @@ def load_mods(path):
     except (UnicodeDecodeError, RecursionError, ValueError) as e:  # not UTF-8 (a UTF-16 save from Notepad), too deep, a huge number
         raise DriftError(f"{path} can't be read as a mods file ({type(e).__name__}). Fix: save it as UTF-8 JSON like "
                          f"examples/mods.example.json.")
-    problems = repeated + validate_mods(mods)
+    problems = []
+    for where, key in repeated:  # the hook runs from the inside out, so the master is known only now
+        master = _master_of(mods, where)
+        problems.append((f'"{master}": ' if master is not None else "") +
+                        f'the key "{key}" is written twice in the same place, and only the last one would count: put '
+                        f'what both hold under one')
+    problems += validate_mods(mods)
     if problems:
         raise DriftError(f"{path} doesn't follow the mods file format:",
                          [f"  {p}" for p in problems] + ["Fix: see the README section 'The mods file' and examples/mods.example.json."])
@@ -63,6 +68,19 @@ def load_mods(path):
             if "type" in r:
                 r["type"] = r["type"].upper()  # record types are upper case in the file (QUST, not qust)
     return mods
+
+
+def _master_of(mods, target):
+    """The name of the master whose entry holds the object target, or None."""
+    masters = mods.get("masters") if isinstance(mods, dict) else None
+    for name, spec in masters.items() if isinstance(masters, dict) else ():
+        todo = [spec]  # not recursive: the file may be nested deeply
+        while todo:
+            v = todo.pop()
+            if v is target:
+                return name
+            todo.extend(v.values() if isinstance(v, dict) else v if isinstance(v, list) else ())
+    return None
 
 
 # The keys in examples/mods.schema.json (a test keeps the two the same).
@@ -531,13 +549,11 @@ def compare(base, now, mods):
             was, cur = base_records.get(_key(edid)), n["records"].get(edid)
             who = rule.get("used_by", users)
             why = f": {rule['why']}" if rule.get("why") else ""
-            if was is None and (cur is not None or _key(edid) not in base_records):
+            if was is None:  # not held, or looked for in vain: nothing to compare it with (new_records words both)
                 new.append(edid)
                 continue
             if cur is None:
-                lines.append((ACTION if was is not None else NOTE,
-                              f"  {edid}: GONE ({who}{why})" if was is not None else
-                              f"  {edid}: not found now or in the baseline (check the Editor ID)"))
+                lines.append((ACTION, f"  {edid}: GONE ({who}{why})"))
                 continue
             if cur["formid"] != was["formid"] or cur["type"] != was["type"]:
                 lines.append((ACTION, f"  {edid}: now {cur['type']} {cur['formid']} (was {was['type']} "

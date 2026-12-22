@@ -7,6 +7,8 @@ import io
 import json
 import marshal
 import os
+import random
+import re
 import shutil
 import struct
 import sys
@@ -1183,6 +1185,87 @@ class TestCompare(Temp):
         code, text = run("scan", "--compare", a, b)
         self.assertNotIn("\x1b", text)
         self.assertNotIn("\nRESULT: OK", text)
+
+
+def bundle(script=b"x", modules=(), toc=None, pyver=312, scripts=()):
+    """A program with a PyInstaller bundle: the app's script, more scripts, and a module archive."""
+    entries = [("s", "app", script, True)] + [("s", n, b, True) for n, b in scripts]
+    return mk.pe_file() + mk.carchive(entries + [("z", "PYZ.pyz", mk.pyz(list(modules), toc), False)], pyver=pyver)
+
+
+class TestBundleWords(Temp):
+    """0.9.1: what scan says about a PyInstaller program."""
+
+    def zip(self, name, files):
+        path = os.path.join(self.tmp, name)
+        with zipfile.ZipFile(path, "w") as z:
+            for member, data in files.items():
+                z.writestr(member, data)
+        return path
+
+    def test_none_found_says_when_the_bundle_was_not_read(self):
+        short = "  network signs: none found in what could be read\n"
+        whole = "  network signs: none found\n"
+        bad = mk.pe_file() + mk.carchive([("s", "app", b"x", True)], toc_override=b"\xff" * 40)
+        far = bundle(toc=mk.marshal_toc([("mytool.main", 0, 900000, 5)]))
+        for name, exe, limit, want in (("all read", bundle(), None, whole), ("unreadable", bad, None, short),
+                                       ("in part", far, None, short), ("limit", bundle(b"a longer script"), 2, short)):
+            path = self.put("t.exe", exe)
+            with mock.patch.object(pyinst, "MAX_ENTRY_OUT", limit or pyinst.MAX_ENTRY_OUT):
+                text = run("scan", path)[1]
+            self.assertIn(want, text, name)
+
+    def test_an_app_script_named_pyi_something_is_searched(self):
+        own = [(n, b"x") for n in ("pyiboot01_bootstrap", "pyi_rth_inspect", "pyimod02_importers", "_pyi_rth_utils")]
+        data = bundle(scripts=own + [("pyi_helper", b"z\x07urlopen")])
+        s = pyinst.summarize(data, pyinst.find(data))
+        self.assertEqual((s["entry_scripts"], s["startup_scripts"]), (["app", "pyi_helper"], 4))
+        self.assertEqual([c["where"] for c in s["code_signs"]], ["pyi_helper"])
+
+    def test_compare_marks_a_note_that_one_release_has(self):
+        partial = bundle(toc=mk.marshal_toc([("mytool.main", 0, 900000, 5)]))
+        a, b = self.zip("a.zip", {"t.exe": bundle()}), self.zip("b.zip", {"t.exe": partial})
+        line = [x for x in run("scan", "--compare", a, b)[1].splitlines() if x.startswith("  how sure: ")][0]
+        notes = line.removeprefix("  how sure: ").split("; ")
+        said = "searched as text, not decompiled"
+        self.assertEqual([x.split("PyInstaller: ")[0] for x in notes if said in x], ["new: ", "old: "])
+        self.assertIn(said + ", but not all of them could be read", notes[0])
+        self.assertIn("static signs show what it could do, not what it does", notes)  # both have it: once, no mark
+
+    def test_top_folders_that_differ_in_letter_case_are_one(self):
+        a = self.zip("a.zip", {"MyMod/a.txt": b"1", "mymod/b.txt": b"2"})
+        b = self.zip("b.zip", {"tool-2/a.txt": b"1", "tool-2/b.txt": b"2"})
+        rep = json.loads(run("scan", "--compare", "--json", a, b)[1])
+        self.assertEqual((rep["added"], rep["removed"], rep["unchanged"]), ([], [], 2))
+        self.assertEqual(rep["top_folders_ignored"], {"old": "MyMod", "new": "tool-2"})
+
+    def test_compare_leaves_out_a_packed_programs_new_figure(self):
+        def packed(zeros, n):
+            body = random.Random(n).randbytes(16384) + bytes(zeros)
+            return mk.set_section(mk.pe_file(extra=body), name=b".text", flags=0x60000020)
+        old, new = packed(0, 1), packed(1024, 2)
+        figures = [re.search(r"\.text \((\d\.\d) bits", run("scan", self.put("t.exe", x))[1]).group(1)
+                   for x in (old, new)]
+        self.assertNotEqual(*figures)
+        a, b = self.zip("a.zip", {"t.exe": old}), self.zip("b.zip", {"t.exe": new})
+        rep = json.loads(run("scan", "--compare", "--json", a, b)[1])
+        self.assertNotIn("how it was made", rep["changed"][0]["program"]["findings"])
+        c = self.zip("c.zip", {"t.exe": mk.pe_file()})  # one that stops being packed is still said
+        rep = json.loads(run("scan", "--compare", "--json", a, c)[1])
+        self.assertIn(".text", rep["changed"][0]["program"]["findings"]["how it was made"]["removed"][0])
+
+    def test_modules_a_newer_python_added(self):
+        # The same on any scanning Python: its own list holds these names or doesn't.
+        added = {"compression", "annotationlib", "tomllib"}
+        for own in (pyinst.STDLIB | added, pyinst.STDLIB - added):
+            for pyver, name, others in ((313, "compression", True), (314, "compression", False),
+                                        (314, "annotationlib", False), (310, "tomllib", True),
+                                        (311, "tomllib", False), (312, "json", False)):
+                data = bundle(modules=[(name, b"\xda\x07urlopen")], pyver=pyver)
+                with mock.patch.object(pyinst, "STDLIB", own):
+                    s = pyinst.summarize(data, pyinst.find(data))
+                want = ({name: 1}, 1) if others else ({}, 0)
+                self.assertEqual((s["other_packages"], len(s["code_signs"])), want, (pyver, name))
 
 
 if __name__ == "__main__":

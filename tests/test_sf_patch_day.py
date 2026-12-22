@@ -609,10 +609,12 @@ class TestRisk(Temp):
         self.assertIn("f07.txt, +3 more (it can write", self.whose([(K32, ["WriteFile"], False)], many)[1][0])
 
     def test_get_proc_address_alone_loads_no_dll(self):
-        # 0.9.0: GetProcAddress finds a function in a DLL that is already loaded.
+        # 0.9.0: GetProcAddress finds a function in a DLL that is already loaded. (0.9.1) The names are still shown,
+        # but not as something the DLL can load.
         text = b"\0helper.dll\0"
         whose, lines = self.whose([(K32, ["GetProcAddress"], False)], text)
-        self.assertEqual((whose["dll_names"], lines), (["helper.dll"], []))
+        self.assertEqual((whose["dll_names"], lines), (["helper.dll"], ["    DLL names in its text: helper.dll (it can "
+                                                                      "find functions by name: GetProcAddress)"]))
         self.assertEqual(self.whose([(K32, ["GetProcAddress", "LoadLibraryExW"], False)], text)[1],
                          ["    DLL names in its text: helper.dll (it can load DLLs: LoadLibraryExW, GetProcAddress)"])
 
@@ -1158,7 +1160,7 @@ class TestDrift(Temp):
         code, out = self.check()
         self.assertEqual(code, 2, out)
         self.assertIn("TM_Start: GONE (TestMod.esm: made\\u202eup\\u2028\\x1b[2J\\x0aRESULT: no change)", out)
-        self.assertIn("Made\\u202eMissing: not found now or in the baseline", out)
+        self.assertIn("Made\\u202eMissing not found now, and not in the baseline", out)
         for ch in ("\u202e", "\u2028", "\x1b"):
             self.assertNotIn(ch, out)
         self.assertEqual(len([ln for ln in out.splitlines() if ln.startswith("RESULT:")]), 1)
@@ -1579,6 +1581,17 @@ class TestDrift(Temp):
             self.assertIn(f'the key "{key}" is written twice in the same place, and only the last one would count: '
                           f'put what both hold under one', out)
 
+    def test_a_key_written_twice_names_its_master(self):
+        # (0.9.1) With several masters, "records is written twice" didn't say where.
+        one = '[{"edid": "TM_Quest"}]'
+        for text, key in (('"records": %s, "records": %s' % (one, one), "records"),
+                          ('"records": [{"edid": "A", "edid": "B"}]', "edid"),
+                          ('"functions": {"a.pex": [], "a.pex": []}', "a.pex")):
+            write(self.mods, ('{"masters": {"LightMaster.esm": {}, "TestMaster.esm": {%s}}}' % text).encode())
+            code, out = self.check()
+            self.assertEqual(code, 3, out)
+            self.assertIn(f'"TestMaster.esm": the key "{key}" is written twice in the same place', out)
+
     def test_name_case_fixed_after_snapshot(self):
         with open(self.mods, "w", encoding="utf-8") as f:
             json.dump({"masters": {"testmaster.esm": {"records": [{"edid": "tm_start", "copied": True}]}}}, f)
@@ -1725,6 +1738,15 @@ class TestDriftNewRecords(Temp):
         self.list_records(self.QUEST, self.GLOB)
         write(os.path.join(self.data, "TestMaster.esm"), master_esm(glob_value=9.0))
         self.assert_skipped(*self.check(), "TM_Glob")
+
+    def test_record_the_snapshot_missed_for_its_wrong_type_and_the_update_removed(self):
+        # (0.9.1) It got a NOTE and "no rebuild needed", though the update had removed a record the mod uses.
+        self.snapshot(self.QUEST, dict(self.GLOB, type="MISC"))
+        self.list_records(self.QUEST, self.GLOB)
+        write(os.path.join(self.data, "TestMaster.esm"), master_esm(glob_value=None))
+        code, out = self.check()
+        self.assert_not_found(code, out, "TM_Glob")
+        self.assertNotIn("no rebuild needed", out)
 
     def test_record_the_snapshot_looked_for_in_vain(self):
         # The baseline holds its name with nothing under it: added by the update, or missed by the snapshot.
@@ -2394,6 +2416,8 @@ def schema_problems(doc, schema=None, where="$"):
             if pattern and not re.search(pattern, k):
                 p.append(f"{where}: name {k!r} doesn't match {pattern}")
             sub = schema.get("properties", {}).get(k, schema.get("additionalProperties", {}))
+            if sub is False:
+                p.append(f"{where}: unknown key {k!r}")
             p += schema_problems(v, sub if isinstance(sub, dict) else {}, f"{where}.{k}")
     if isinstance(doc, list) and "items" in schema:
         for i, v in enumerate(doc):
@@ -2406,6 +2430,12 @@ class TestSchema(unittest.TestCase):
         with open(os.path.join(os.path.dirname(HERE), "examples", "mods.example.json"), encoding="utf-8") as f:
             self.assertEqual(schema_problems(json.load(f)), [])
         self.assertTrue(schema_problems({"masters": {"bad/name.esm": {"records": [{"type": "QUSTX"}]}}}))
+
+    def test_unknown_keys_in_masters_and_records_break_the_schema(self):
+        # (0.9.1) An editor that reads the schema accepted a misspelled key, which sf-patch-day then warned about.
+        for spec in ({"record": []}, {"records": [{"edid": "A", "stage": [1]}]}):
+            with self.subTest(spec=spec):
+                self.assertTrue(schema_problems({"masters": {"TestMaster.esm": spec}}))
 
     def test_known_keys_match_the_schema(self):
         examples = os.path.join(os.path.dirname(HERE), "examples")
@@ -3495,7 +3525,7 @@ class TestProgramIsNeverAnOutput(Temp):
                 with self.subTest(f"{argv[0]} {name}"):
                     code, text = run(*argv)
                     self.assertEqual(code, 3, text)
-                    self.assertIn("has the name of a plugin, archive, script or program", text)
+                    self.assertIn("doesn't end in " + cli.OUTPUT_NAMES, text)
                     with open(path, "rb") as f:
                         self.assertEqual(f.read(), mk.pe_file())
 
@@ -3520,7 +3550,7 @@ class TestProgramNameIsReadFromTheFullPath(Temp):
                 with self.subTest(f"{argv[0]} {name}{tail}"):
                     code, text = run(*argv)
                     self.assertEqual(code, 3, text)
-                    self.assertIn("has the name of a plugin, archive, script or program", text)
+                    self.assertIn("doesn't end in " + cli.OUTPUT_NAMES, text)
                     with open(path, "rb") as f:
                         self.assertEqual(f.read(), mk.pe_file())
 
@@ -3553,6 +3583,31 @@ class TestSavedIsCheckedLikeAnOutput(Temp):
         for _ in range(2):  # the second run reads an existing --saved file
             code, text = run("creations", "--catalog", cat, "--saved", saved)
             self.assertEqual(code, 0, text)
+
+
+class TestOutputNamesAreAccepted(Temp):
+    """(0.9.1) --log, -o and creations --saved take a short list of endings, or none. A list of refused ones kept
+    missing some, a game save among them."""
+
+    def test_accepted_and_refused(self):
+        mods, cat = self.p("mods.json"), self.p("game", "ContentCatalog.txt")
+        write(mods, b'{"masters": {}}')
+        write(cat, mk.catalog({"a": mk.creation("Example Hats")}))
+        for name in ("save.sfs", "report.bak", "MadeMod.ini", "page.html", "tool.exe"):
+            path = self.p("mine", name)
+            write(path, b"keep")
+            for argv in (["scan", self.p("mine"), "--log", self.p("mine", name)],
+                         ["drift", "snapshot", "--mods", mods, "-o", self.p("mine", name), "--force"],
+                         ["creations", "--catalog", cat, "--saved", self.p("mine", name)]):
+                with self.subTest(f"{argv[0]} {name}"):
+                    code, text = run(*argv)
+                    self.assertEqual(code, 3, text)
+                    self.assertIn("doesn't end in .txt, .log, .json, .md or .csv", text)
+                    with open(path, "rb") as f:
+                        self.assertEqual(f.read(), b"keep")
+        for name in ("a.txt", "b.LOG", "c.json", "d.md", "e.csv", "noending", ".hidden"):
+            with self.subTest(name):
+                cli.check_output(argparse.Namespace(log=self.p(name), out=None))
 
 
 class TestResultNamesMissingSFSE(Temp):
