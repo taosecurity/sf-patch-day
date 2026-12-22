@@ -82,16 +82,17 @@ FIOPEN = "?_Fiopen@std@@"  # what a C++ file stream imports to open its file; sh
 # code imports them all. A DLL with only some of them calls those itself, so they count only as a whole set.
 COMMONLIBSF_WRAPS = _AW("CreateProcess", "LoadLibrary") + (
     "CreateFileA", "FlushInstructionCache", "VirtualProtectEx", "WriteProcessMemory", "VirtualAllocEx",
-    "CreateRemoteThread", "WSAGetLastError", "htons")
+    "CreateRemoteThread")
 # (library, is it in these bytes, the imports above that its own source uses, the ones that count only as a whole
 # set). From the libraries' sources: Dear ImGui's default link opener, its XInput and DPI loaders and its settings
-# file; CommonLibSF's memory patching, module lookup, Address Library reader and settings file; spdlog's file and
-# console sinks. spdlog's network sinks are left out: few plugins build them in.
+# file; CommonLibSF's memory patching, module lookup, Address Library reader, settings file and network address
+# class (idTCP); spdlog's file and console sinks. spdlog's network sinks are left out: few plugins build them in.
 LIBRARY_USES = (
     ("Dear ImGui", lambda data: re.search(rb"\0(?:Debug##Default|imgui_log\.txt)\0", data) is not None,
      _AW("ShellExecute") + ("LoadLibraryA", "GetProcAddress", "fopen", "_wfopen"), ()),
     (framework.COMMONLIBSF, lambda data: framework.decide(framework.scan(data))[0] == framework.COMMONLIBSF,
-     ("GetProcAddress", "VirtualProtect", "CreateFileW", "ntohl", "std::_Fiopen"), COMMONLIBSF_WRAPS),
+     ("GetProcAddress", "VirtualProtect", "CreateFileW", "WSAGetLastError", "htons", "ntohl",
+      "std::_Fiopen"), COMMONLIBSF_WRAPS),
     ("spdlog", lambda data: re.search(rb"\.\?A[VUW][A-Za-z0-9_@?$]{1,200}@spdlog@@", data) is not None,
      ("WriteFile", "_fsopen", "_wfsopen", "remove", "_wremove", "rename", "_wrename", "_mkdir", "_wmkdir"), ()))
 NAMES_SHOWN = 8  # file or DLL names shown on a line before "+N more"

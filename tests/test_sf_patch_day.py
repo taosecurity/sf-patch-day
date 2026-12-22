@@ -553,12 +553,12 @@ class TestRisk(Temp):
                                     self.whose([(K32, funcs, False), ("WS2_32.dll", [9, 14, 111], False)],
                                                text)[0]["libraries"]}
         some = ["CreateProcessW", "WriteProcessMemory", "VirtualProtect", "WriteFile"]
-        # CommonLibSF calls VirtualProtect and ntohl itself. It only wraps CreateProcessW: a DLL that imports that
+        # CommonLibSF calls VirtualProtect and three Winsock functions itself. It only wraps CreateProcessW: a DLL that imports that
         # one without the other wrappers calls it itself, so it isn't put down to the library.
-        self.assertEqual(libs(some, mk.COMMONLIBSF_TEXT), {"CommonLibSF": ["ntohl", "VirtualProtect"]})
-        every = [n for n in risk.COMMONLIBSF_WRAPS if n not in ("WSAGetLastError", "htons")]
-        found = libs(every, mk.COMMONLIBSF_TEXT)["CommonLibSF"]
-        self.assertEqual(set(found), set(risk.COMMONLIBSF_WRAPS) | {"ntohl"})
+        self.assertEqual(libs(some, mk.COMMONLIBSF_TEXT), {"CommonLibSF": ["htons", "ntohl", "WSAGetLastError",
+                                                                                "VirtualProtect"]})
+        found = libs(list(risk.COMMONLIBSF_WRAPS), mk.COMMONLIBSF_TEXT)["CommonLibSF"]
+        self.assertEqual(set(found), set(risk.COMMONLIBSF_WRAPS) | {"htons", "ntohl", "WSAGetLastError"})
         self.assertEqual(libs(some, self.SPDLOG), {"spdlog": ["WriteFile"]})
         self.assertEqual(libs(some, mk.PLAIN_SFSE_TEXT), {})
 
