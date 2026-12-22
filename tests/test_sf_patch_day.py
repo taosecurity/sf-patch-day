@@ -1596,6 +1596,66 @@ class TestDriftFunctions(Temp):
                              "--pex-tools", self.p("nowhere"))[0], 3)
 
 
+class TestDriftNewRecords(Temp):
+    """(0.8.1) A record added to the mods file after the snapshot isn't in the baseline: once the master changed, check
+    names it and says it wasn't compared. Before, it said that no rebuild was needed."""
+    GLOB, QUEST = {"edid": "TM_Glob", "type": "GLOB", "copied": True}, {"edid": "TM_Quest", "type": "QUST"}
+
+    def setUp(self):
+        super().setUp()
+        self.data, self.mods, self.base = self.p("Data"), self.p("mods.json"), self.p("base.json")
+        write(os.path.join(self.data, "TestMaster.esm"), master_esm())
+
+    def list_records(self, *records):
+        with open(self.mods, "w", encoding="utf-8") as f:
+            json.dump({"mod": "MyMod.esm", "masters": {"TestMaster.esm": {"records": records}}}, f)
+
+    def snapshot(self, *records):
+        self.list_records(*records)
+        code, out = run("drift", "snapshot", "--mods", self.mods, "-o", self.base, "--data", self.data)
+        self.assertEqual(code, 0, out)
+
+    def check(self):
+        return run("drift", "check", "--mods", self.mods, "--baseline", self.base, "--data", self.data)
+
+    def assert_skipped(self, code, out, names):
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"SKIP     TestMaster.esm: {names} not compared: not in the baseline", out)
+        self.assertIn("by hand before you run snapshot --force", out)
+        self.assertIn("RESULT: no rebuild found, but some checks were skipped", out)
+
+    def test_new_record_and_an_updated_master(self):
+        self.snapshot(self.QUEST)
+        self.list_records(self.QUEST, self.GLOB)
+        write(os.path.join(self.data, "TestMaster.esm"), master_esm(glob_value=9.0))
+        self.assert_skipped(*self.check(), "TM_Glob")
+
+    def test_new_record_and_the_same_master(self):
+        # The master is the file the snapshot read, so nothing in it can have changed.
+        self.snapshot(self.QUEST)
+        self.list_records(self.QUEST, self.GLOB)
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+
+    def test_records_of_a_master_the_baseline_doesnt_hold(self):
+        self.snapshot(self.QUEST, self.GLOB)
+        with open(self.base, encoding="utf-8") as f:
+            b = json.load(f)
+        b["masters"] = {}
+        with open(self.base, "w", encoding="utf-8") as f:
+            json.dump(b, f)
+        self.assert_skipped(*self.check(), "TM_Quest, TM_Glob")
+
+    def test_record_the_snapshot_looked_for_in_vain(self):
+        # The baseline holds its name with nothing under it: the update added it, so there's nothing to compare.
+        self.snapshot({"edid": "TM_NewQuest", "type": "QUST"})
+        write(os.path.join(self.data, "TestMaster.esm"), master_esm(extra_quest=True))
+        code, out = self.check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("TM_NewQuest: present now, missing in the baseline", out)
+        self.assertNotIn("not compared", out)
+
+
 @unittest.skipIf(TOOLS is None, "sf-pex-tools not found (set SF_PEX_TOOLS)")
 class TestDriftNewFunctions(Temp):
     """(0.8.1) A function added to the mods file after the snapshot isn't in the baseline: check names it, says it

@@ -104,7 +104,8 @@ weren't compared, and an update since that baseline may have changed them. Have 
 copies with their own before `snapshot --force`, and take the new baseline only after any rebuild `check` asks
 for. `check` also prints `SKIP` (exit 1) for each function the baseline doesn't hold, such as one added to the
 mods file after the snapshot, and names it. Have the author compare those with the calls in their scripts before
-`snapshot --force`, in the same way. A `note:` line saying init couldn't read an archive means that archive's scripts aren't in the mods file: have
+`snapshot --force`, in the same way. The same goes for each record the baseline doesn't hold, once the master has
+changed since the snapshot: have the author compare it with what the mod relies on. A `note:` line saying init couldn't read an archive means that archive's scripts aren't in the mods file: have
 the author fix it and run init again. A `note:` line saying a
 call passes a different number of arguments than the installed master takes, or calls a function no master defines
 now, means the mod was built against another game version. A `--pex-tools` folder that doesn't hold sf-pex-tools
@@ -143,7 +144,7 @@ is added.
   an update: that replaces the baseline the check needs.
 - Exit codes: dlls 0 all work, 1 some need Address Library / may fail / need newer SFSE / SFSE missing, 2 SFSE
   refuses some (locked, blocked by name, or damaged version data), or a Game Pass install with an SFSE plugin checked (Game Pass with none checked gives 0), 3 can't read or
-  bad command. drift check 0 no change, 1 changed but unused, a name to check, a check skipped (a function or replaced script the baseline doesn't hold, for one) or a WARN about copies of a file,
+  bad command. drift check 0 no change, 1 changed but unused, a name to check, a check skipped (a record, function or replaced script the baseline doesn't hold, for one) or a WARN about copies of a file,
   2 rebuild, 3 can't read or bad command. creations 0 no changes or a first copy saved, 1 changes, 3 can't check
   (catalog missing or broken, saved copy broken, or a refused `--saved`). init, snapshot and fingerprint: 0 done, 3
   problem. scan 0 every file read, 3 a file or path couldn't be read, or no `.exe` or `.dll` was found in

@@ -408,8 +408,8 @@ Each line of a `check` report starts with a level:
   moved, a script function is gone or takes a different number of arguments, or a master script your mod replaces
   changed, is new or is gone. Rebuild, and retest. The last line
   then reads `RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)`.
-- `SKIP`: a check couldn't run (function and replaced-script checks without sf-pex-tools, or a function or replaced
-  script the baseline doesn't hold).
+- `SKIP`: a check couldn't run (function and replaced-script checks without sf-pex-tools, or a record, function or
+  replaced script the baseline doesn't hold).
 
 Options:
 
@@ -427,7 +427,9 @@ A function you add to `functions` after the snapshot isn't in the baseline, so `
 it and doesn't compare it. The same goes for the functions of a master you add, and for a baseline taken without
 sf-pex-tools. An update since the snapshot may have changed a function's arguments, and a new baseline would hide
 that. So compare each named function with the calls in your scripts by hand first, rebuild if you need to, and then
-run `snapshot --force`.
+run `snapshot --force`. A record you add to `records` after the snapshot gets the same `SKIP` once the master has
+changed since the snapshot, and so do the records of a master you add: compare each named record with what your mod
+relies on, such as its copy of the record.
 
 Names are matched the way the game matches them: Editor IDs, script paths and function names ignore case, and
 record types are read in upper case. A record, stage, script or function that is missing now and was also missing
@@ -777,7 +779,7 @@ folders and shows them only to programs it starts:
 | Code | dlls | drift check |
 |---|---|---|
 | 0 | Every plugin checked works. | No change. |
-| 1 | Some plugins need Address Library (even if SFSE would then refuse them too), may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped (such as for a function or replaced script the baseline doesn't hold); or a WARN about copies of a file. |
+| 1 | Some plugins need Address Library (even if SFSE would then refuse them too), may fail, or need a newer SFSE, or SFSE for this version is missing. | A master changed, but nothing your mod uses; a name to check; a check was skipped (such as for a record, function or replaced script the baseline doesn't hold); or a WARN about copies of a file. |
 | 2 | SFSE refuses at least one plugin (LOCKED), or the install is Game Pass and an SFSE plugin was checked (SFSE doesn't run there; with no plugin checked, Game Pass alone gives 0). | Rebuild: something your mod uses changed. |
 | 3 | A file couldn't be read, or the command was wrong. | A file couldn't be read, or the command was wrong. |
 

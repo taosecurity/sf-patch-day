@@ -5,6 +5,7 @@
 ### Fixes
 
 - `drift check` didn't compare a function that you added to the mods file after the snapshot, didn't say so, and could end in `RESULT: no change (exit 0)`. It now prints `SKIP` (exit 1) and names each function that the baseline doesn't hold. 0.7.0 and 0.8.0 have this bug. If you used one of them, run `drift check` again with 0.8.1. Compare each function it names with the call in your own script, by hand, and rebuild if they differ. Only then take a new baseline with `snapshot --force`. If you already took a new baseline after an update, `check` can't name these functions, so compare by hand every function you added to the mods file.
+- `drift check` said "no rebuild needed" about a record that you added to the mods file after the snapshot, although it didn't compare that record and the update may have changed it. It now prints `SKIP` and names each such record, also for a master that the baseline doesn't hold. The exit code was 1 and stays 1. 0.7.0 and 0.8.0 have this bug.
 - `scan` didn't find bare host names and IP addresses stored as UTF-16 text, so `scan --compare` could report the same findings for a program whose server had changed. Both find them now. Address-like text in a program's version entries is left out. 0.7.0 and 0.8.0 have this bug.
 - `--log`, `-o` and `creations --saved` didn't refuse the name of an `.exe` file, although the README said they refuse program files. With `--log`, the program was replaced by the log. All three refuse an `.exe` name now. 0.7.0 and 0.8.0 have this bug.
 

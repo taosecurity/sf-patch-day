@@ -422,6 +422,15 @@ def compare_functions(spec, b, cur_funcs):
     return lines
 
 
+def new_records(name, edids):
+    """compare()'s line for the listed records the baseline doesn't hold: a SKIP, like such a function."""
+    if not edids:
+        return []
+    return [(SKIP, f"  {name}: {', '.join(edids)} not compared: not in the baseline (added to the mods file after the "
+                   f"snapshot). An update since the snapshot may have changed these records: compare each one with what "
+                   f"your mod relies on by hand before you run snapshot --force")]
+
+
 def compare(base, now, mods):
     """[(level, text)]. ACTION = something the mod uses changed (rebuild); NOTE = changed, not used; SKIP = a check
     that couldn't run; OK = unchanged. Names are matched without regard to case, as the game does, so fixing a
@@ -435,6 +444,7 @@ def compare(base, now, mods):
             lines.append((SKIP, f"{name}: function checks skipped: {n['functions_skipped']}"))
         if b is None:
             lines.append((NOTE, f"{name}: not in the baseline (added to the mods file after the snapshot; {RESNAPSHOT})"))
+            lines += new_records(name, [r["edid"] for r in spec.get("records", []) if n["records"].get(r["edid"])])
             if spec.get("replaces"):
                 lines += compare_replaced(name, spec, users, None, None)
             lines += compare_functions(spec, {}, n.get("functions"))
@@ -448,6 +458,7 @@ def compare(base, now, mods):
         else:
             lines.append((NOTE, f"{name}: UPDATED (was {b['size']:,} bytes, {b['modified']}; now {n['size']:,} "
                                 f"bytes, {n['modified']}); highest own FormID {b['max_own_id']} -> {n['max_own_id']}"))
+        new = []
         # Scripts live in the archive, which can change while the plugin doesn't: functions are always compared.
         for rule in ([] if same else spec.get("records", [])):
             edid = rule["edid"]
@@ -458,6 +469,9 @@ def compare(base, now, mods):
                 lines.append((ACTION if was is not None else NOTE,
                               f"  {edid}: GONE ({who}{why})" if was is not None else
                               f"  {edid}: not found now or in the baseline (check the Editor ID)"))
+                continue
+            if _key(edid) not in base_records:
+                new.append(edid)
                 continue
             if was is None:
                 lines.append((NOTE, f"  {edid}: present now, missing in the baseline"))
@@ -488,6 +502,7 @@ def compare(base, now, mods):
                     removed = sorted(set(was.get("stages", [])) - set(cur["stages"]))
                     extra = f"; stages added {added or 'none'}, removed {removed or 'none'}"
                 lines.append((NOTE, f"  {edid}: record changed ({who}: review){extra}"))
+        lines += new_records(name, new)
         if n.get("replaces") is not None:  # like functions: compared even when the plugin is the same
             lines += compare_replaced(name, spec, users, b.get("replaces"), n["replaces"])
         lines += compare_functions(spec, b, n.get("functions"))
