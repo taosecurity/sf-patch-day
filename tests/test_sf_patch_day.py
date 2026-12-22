@@ -1730,6 +1730,15 @@ class TestReplacedScriptsSkipped(Temp):
         self.assertIn((drift.SKIP, "TestMaster.esm: replaced-script checks skipped: sf-pex-tools not found"), lines)
         self.assertEqual(drift.result(lines)[0], 1)
 
+    def test_not_found_names_the_readmes_version(self):
+        from unittest import mock
+        with open(os.path.join(os.path.dirname(HERE), "README.md"), encoding="utf-8") as f:
+            wanted = re.search(r"\[sf-pex-tools ([\d.]+)\]", f.read()).group(1)
+        with mock.patch.object(pextools, "candidates", return_value=[]):
+            tools, message = pextools.find()
+        self.assertIsNone(tools)
+        self.assertIn(f"(install {wanted} from ", message)
+
 
 # ---- drift init reads the mod's scripts --------------------------------------------------------------------------
 class TestScriptParts(Temp):

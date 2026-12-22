@@ -59,4 +59,4 @@ def find(given=None, env=None):
             return None, f"{folder}: sf-pex-tools {getattr(ba2, 'VERSION', '?')} is too old; 0.1.0 or newer is needed"
         log.info("pex-tools", f"using sf-pex-tools {ba2.VERSION} from {folder}")
         return PexTools(folder, ba2, pex), f"sf-pex-tools {ba2.VERSION} ({folder})"
-    return None, f"sf-pex-tools not found (install 0.1.0 from {PEX_TOOLS_URL} and give --pex-tools <folder>)"
+    return None, f"sf-pex-tools not found (install 0.2.0 from {PEX_TOOLS_URL} and give --pex-tools <folder>)"

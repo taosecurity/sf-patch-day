@@ -16,6 +16,10 @@ Made-up files:
     ACTION   scripts/EC/DoorScript.pex: CHANGED in ExampleCreation - Main.ba2, and MyMod.esm replaces it: compare the new source with your copy and rebuild
     RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)
 
+### Fixes
+
+- When sf-pex-tools isn't found, the message now names version 0.2.0, as the README does. It said 0.1.0, which still works.
+
 ## 0.7.0 (2026-12-22)
 
 ### What's new
