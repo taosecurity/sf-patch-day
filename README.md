@@ -21,7 +21,7 @@ give them away, changed, and the output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls
-sf-patch-day 0.7.0 dlls
+sf-patch-day 0.8.0 dlls
 Game version: 1.16.244 (read from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Starfield.exe)
 SFSE: 0.2.21 for this game version found (sfse_1_16_244.dll)
 Address Library: versionlib-1-16-244-0.bin found (C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data\SFSE\Plugins)
@@ -103,19 +103,19 @@ needs Python 3.11 or newer.
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the
    installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type
    `python --version`. It should print a version number.
-2. Download `sf-patch-day-0.7.0.zip` and its `.sha256` file from the
+2. Download `sf-patch-day-0.8.0.zip` and its `.sha256` file from the
    [releases page](https://github.com/taosecurity/sf-patch-day/releases) and unzip the zip anywhere. If you want
-   to check the download, run `certutil -hashfile sf-patch-day-0.7.0.zip SHA256` (on Linux,
-   `sha256sum sf-patch-day-0.7.0.zip`) and compare the result with the `.sha256` file.
-3. The zip holds one folder, `sf-patch-day-0.7.0`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
+   to check the download, run `certutil -hashfile sf-patch-day-0.8.0.zip SHA256` (on Linux,
+   `sha256sum sf-patch-day-0.8.0.zip`) and compare the result with the `.sha256` file.
+3. The zip holds one folder, `sf-patch-day-0.8.0`. Open it in File Explorer, click the address bar at the top, type `cmd` and press Enter. A
    Command Prompt window opens in that folder, ready for the commands in this README.
-4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.7.0`.
+4. Run `.\sf-patch-day.cmd --version`. It should print `sf-patch-day 0.8.0`.
 
 `.\sf-patch-day.cmd` works in both Command Prompt and PowerShell. It only starts `python -I sf-patch-day.py` with the
 options you give it, so on Linux type `python3 -I sf-patch-day.py` instead. To check the install
 fully, run the tests: `python -I tests/test_sf_patch_day.py`, `python -I tests/test_scan.py` and `python -I tests/test_shared_cases.py` (the shared house cases: damaged files, output paths, odd text). Each ends with `OK`.
 
-**Optional, for `drift` script reading and function checks only:** download [sf-pex-tools 0.2.0](https://github.com/taosecurity/sf-pex-tools/releases)
+**Optional, for `drift` script reading and the function and replaced-script checks only:** download [sf-pex-tools 0.2.0](https://github.com/taosecurity/sf-pex-tools/releases)
 the same way and unzip it into a folder named `sf-pex-tools` next to the `sf-patch-day` folder. You can also point
 to it with `--pex-tools <folder>` or the `SF_PEX_TOOLS` environment variable.
 
@@ -182,7 +182,7 @@ author names changed, output shortened):
 
 ```
 > .\sf-patch-day.cmd dlls --game-version 1.16.250
-sf-patch-day 0.7.0 dlls
+sf-patch-day 0.8.0 dlls
 Game version: 1.16.250 (given with --game-version)
 SFSE: NOT FOUND for this game version (sfse_1_16_250.dll is missing). Every SFSE plugin waits for an SFSE update from its authors.
 Address Library: versionlib-1-16-250-0.bin NOT FOUND in the folders checked (plugins that use it wait for its update)
@@ -349,8 +349,9 @@ The text report never shows a control character from a DLL: in any text taken fr
 ## drift: does my mod need a rebuild
 
 This part is for mod authors whose mod builds on records in another plugin: Starfield.esm, a DLC such as Shattered
-Space, a Creation, or another author's mod. You list the records, quest stages and script functions your mod uses.
-sf-patch-day takes a baseline and, after an update, tells you whether any of them changed.
+Space, a Creation, or another author's mod. You list the records, quest stages and script functions your mod uses,
+and the scripts it replaces with its own copy. sf-patch-day takes a baseline and, after an update, tells you whether
+any of them changed.
 
 ```
 .\sf-patch-day.cmd drift init MyMod.esm -o mods.json                       1. a starting list from your plugin
@@ -360,14 +361,16 @@ sf-patch-day takes a baseline and, after an update, tells you whether any of the
 
 1. `init` lists every master record your plugin overrides (ships a changed copy of). Any change to those means
    rebuild. With sf-pex-tools installed, it also reads your mod's compiled scripts and adds the master script
-   functions they call and the master quest stages they set (see [What init finds in your scripts](#what-init-finds-in-your-scripts)).
+   functions they call, the master quest stages they set and the master scripts your mod replaces (see
+   [What init finds in your scripts](#what-init-finds-in-your-scripts)).
    Without sf-pex-tools it says so, and you add those by hand (see [The mods file](#the-mods-file)).
 
    When init finds nothing it can watch by name (no overridden master records with Editor IDs, or none whose
    master the plugin lists, which it notes as possibly damaged or unusual, and nothing from the scripts), it writes
    a mods file with nothing in it yet and says so: add at least one entry before you run `snapshot`.
 2. `snapshot` records facts about each listed record: its FormID, type, a hash of its contents, its quest stages
-   and condition count, and the argument count of each listed script function. Take it when your mod is built and
+   and condition count, the argument count of each listed script function, and the SHA-256 and size of the
+   master's own copy of each script your mod replaces. Take it when your mod is built and
    working. Keep `mods.json` and `baseline.json` with your mod's source.
 3. `check` compares the installed masters with the baseline.
 
@@ -379,7 +382,7 @@ folder next to sf-patch-day:
 wrote mods.json: 0 overridden record(s), 40 master script function(s) your scripts call and 15 master quest(s) they set stages on, in 1 master(s)
   read 4 of your mod's own script(s) with sf-pex-tools 0.1.0 (C:\temp\patchday-example\sf-pex-tools)
   Starfield.esm: 15 record(s), 15 with quest stages, 40 function(s) in 15 script(s) from Starfield - Misc.ba2
-Next: check the file, add anything else your mod relies on, then run drift snapshot (with sf-pex-tools, for the function checks).
+Next: check the file, add anything else your mod relies on, then run drift snapshot (with sf-pex-tools, for the script checks).
 ```
 
 A real run, with a mods file that lists one quest and one global from Starfield.esm:
@@ -402,16 +405,17 @@ Each line of a `check` report starts with a level:
 - `WARN`: a folder holds several files whose names differ only in case (Linux and Proton), so the game may load a
   different copy than the one checked. Remove the extra copies.
 - `ACTION`: something your mod uses changed. A copied record changed, a record or quest stage is gone, a FormID
-  moved, or a script function is gone or takes a different number of arguments. Rebuild, and retest. The last line
+  moved, a script function is gone or takes a different number of arguments, or a master script your mod replaces
+  changed or is gone. Rebuild, and retest. The last line
   then reads `RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)`.
-- `SKIP`: a check couldn't run (function checks without sf-pex-tools).
+- `SKIP`: a check couldn't run (function and replaced-script checks without sf-pex-tools).
 
 Options:
 
 - `--data <folder>`: the game's Data folder (found automatically).
 - `--plugin-dir <folder>`: a folder searched first for masters. Repeat it for several.
 - `--pex-tools <folder>`: where sf-pex-tools is. `init` reads your scripts with it; `snapshot` and `check` compare
-  the listed functions with it. Without this option, sf-patch-day looks in `SF_PEX_TOOLS` and then in a
+  the listed functions and replaced scripts with it. Without this option, sf-patch-day looks in `SF_PEX_TOOLS` and then in a
   `sf-pex-tools` folder next to its own.
 - `--json`: print the `check` report as JSON.
 - `--force`: let `init` and `snapshot` overwrite their files. Take a new baseline only after you rebuild your mod,
@@ -425,7 +429,8 @@ can't find on its summary line, and `check` compares records again only after th
 snapshot's line for typos.
 
 The baseline holds only sizes, hashes, FormIDs, stage numbers, condition counts and function names. It never holds
-record contents or script code, so you can keep it in a public repository.
+record contents or script code (for a replaced script it holds only a hash and a size), so you can keep it in a
+public repository.
 
 ## The mods file
 
@@ -442,7 +447,8 @@ is a made-up example, and [examples/mods.schema.json](examples/mods.schema.json)
     {"edid": "EC_StartConditions", "type": "CNDF", "copied": true},
     {"edid": "EC_MainQuest01", "type": "QUST", "stages": [100, 200]}
    ],
-   "functions": {"scripts/ExampleCreation/EC_MainQuest01Script.pex": ["GiveReward"]}
+   "functions": {"scripts/ExampleCreation/EC_MainQuest01Script.pex": ["GiveReward"]},
+   "replaces": ["scripts/ExampleCreation/EC_DoorScript.pex"]
   }
  }
 }
@@ -455,6 +461,40 @@ is a made-up example, and [examples/mods.schema.json](examples/mods.schema.json)
   Starfield.esm is much faster. `why` and `used_by` are notes shown in the report.
 - `functions`: the master's script functions your scripts call by name, listed by script path inside `ba2`. These
   checks need sf-pex-tools.
+- `replaces`: the master's scripts that your mod ships its own copy of, by script path (see
+  [Scripts your mod replaces](#scripts-your-mod-replaces)). These checks need sf-pex-tools too.
+
+### Scripts your mod replaces
+
+When your mod ships its own copy of a master's script, the game runs your copy, and an update that changes the
+master's script doesn't reach your players. `check` tells you when that happens. `snapshot` reads the master's own
+copy of each script listed under `replaces`, from that master's archives (`<Master> - <name>.ba2`), never from a
+loose file, and `check` compares the contents. A script that only moved to another archive of the same master counts
+as unchanged. Opening all of Starfield's general archives added about 25 seconds to each run on one PC.
+
+This run uses made-up files. The master's update gave a function of the replaced script a new argument:
+
+```
+> .\sf-patch-day.cmd drift init MyMod\MyMod.esm -o mods.json --data Data
+wrote mods.json: 0 overridden record(s), 0 master script function(s) your scripts call and 0 master quest(s) they set stages on, in 1 master(s)
+  read 1 of your mod's own script(s) with sf-pex-tools 0.2.0 (C:\Tools\sf-pex-tools)
+  ExampleCreation.esm: 0 record(s), 1 script(s) your mod replaces
+Next: check the file, add anything else your mod relies on, then run drift snapshot (with sf-pex-tools, for the script checks).
+
+> .\sf-patch-day.cmd drift snapshot --mods mods.json -o baseline.json --data Data
+ExampleCreation.esm: 0 record(s) (0 not found), highest own FormID 000000, probe 000000, 1 replaced script(s)
+wrote baseline.json
+
+> .\sf-patch-day.cmd drift check --mods mods.json --baseline baseline.json --data Data
+OK     ExampleCreation.esm: unchanged since 2026-12-22 (MyMod.esm)
+ACTION   scripts/EC/DoorScript.pex: CHANGED in ExampleCreation - Main.ba2, and MyMod.esm replaces it: compare the new source with your copy and rebuild
+RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)
+```
+
+A mods file written before 0.8.0 has no `replaces`, so `check` says nothing about replaced scripts: run `init` again
+(into a new file, and copy over what you added by hand), or add the list yourself. A baseline taken before 0.8.0, or
+without sf-pex-tools, gives a `NOTE` (exit 1) for the listed scripts; if nothing else needs a rebuild, run
+`snapshot --force`.
 
 ### What init finds in your scripts
 
@@ -467,7 +507,8 @@ from their own archives (such as `Starfield - Misc.ba2`) in the Data folder and 
 
 Which copy of a script counts follows the game's rule: a loose file beats every archive, and a later archive beats
 an earlier one. So when your mod ships its own changed copy of a master's script (in its archive, or loose), that
-copy is your mod's own script, not the master's, and your mod is never listed as its own master.
+copy is your mod's own script, not the master's, and your mod is never listed as its own master. `init` lists each
+such script under that master's `replaces`.
 
 Where your plugin sits matters for loose scripts:
 
@@ -482,7 +523,9 @@ Where your plugin sits matters for loose scripts:
 - There, a helper whose functions are all native (the script of an SFSE plugin, whose code is in its DLL) is left
   out: it's another mod's, and there's no code in it to read.
 - In the Data folder, a master installed loose is recognized by the scripts its own records name. A loose copy of
-  a master script there could be any mod's, so init reads the master's archive copy and says so in a `note:` line.
+  a master script there could be any mod's, so init reads the master's archive copy and doesn't list the script
+  under `replaces`. A `note:` line names up to 20 of them: add your own to `replaces` by hand, or run init on the
+  plugin in your mod's own folder.
 - Settled limits in the shared Data folder: a bare helper taken in through `callstatic` or a parent can bring in
   its own `callstatic` targets and parents too, and a bare script the mod only holds in a property or variable
   isn't read. Run init on the plugin in your mod's own folder to avoid both.
@@ -589,7 +632,7 @@ reads files, folders and zips; in folders and zips it reads every `.exe` and `.d
 
 ```
 > .\sf-patch-day.cmd scan "D:\Downloads\SomeTool\SomeTool.exe"
-sf-patch-day 0.7.0 scan
+sf-patch-day 0.8.0 scan
 Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
 
 == SomeTool.exe
@@ -654,7 +697,7 @@ our tools, with the names changed and the output shortened:
 
 ```
 > .\sf-patch-day.cmd scan --compare SomeTool-1.0.0.zip SomeTool-1.0.1.zip
-sf-patch-day 0.7.0 scan --compare
+sf-patch-day 0.8.0 scan --compare
 Read only: nothing was run, loaded, unpacked or sent anywhere. Everything below is evidence, not a verdict.
 old: SomeTool-1.0.0.zip
 new: SomeTool-1.0.1.zip
@@ -755,6 +798,9 @@ the run's exit code. Nothing is logged unless you ask. Include the log when you 
 - `drift` sees only what the mods file lists. `init` fills it from your overrides and, with sf-pex-tools, from your
   compiled scripts, but it can't see quests or stage numbers worked out while the game runs (see
   [What init finds in your scripts](#what-init-finds-in-your-scripts)).
+- The replaced-script check says that the master's copy changed, not whether your copy still works with the game:
+  compare the new source yourself. It reads only the master's own archives, so a master script installed only as a
+  loose file isn't watched.
 - `creations` can only show what changed between two copies of the catalog: it needs a copy saved before the
   update. It reads only the catalog, not the Creations' own files.
 - `scan` shows what a program could do, not what it does. A packed program, or one that loads code at run time, can hide more than its imports and text show. It reads a PyInstaller app's scripts as text and doesn't decompile them, and it doesn't look inside installers or .NET single-file bundles.
@@ -779,7 +825,7 @@ Open an issue: https://github.com/taosecurity/sf-patch-day/issues. Changes are l
 
 sf-patch-day was made by Richard Bejtlich. It applies the plugin loading rule of
 [SFSE](https://sfse.silverlock.org), the Starfield Script Extender, and reads the Address Library files that SFSE
-plugin authors use; it ships neither. Reading scripts and checking script functions use
+plugin authors use; it ships neither. Reading scripts and checking script functions and replaced scripts use
 [sf-pex-tools](https://github.com/taosecurity/sf-pex-tools) when it's installed. Starfield belongs to Bethesda
 Softworks, and sf-patch-day ships no game files.
 

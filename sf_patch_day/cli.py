@@ -63,7 +63,8 @@ def build_parser():
     d.add_argument("--json", action="store_true", help="print the report as JSON")
     common(d)
 
-    dr = sub.add_parser("drift", help="did an update change the records, stages or functions your mod relies on")
+    dr = sub.add_parser("drift", help="did an update change the records, stages or functions your mod relies on, or "
+                                       "the scripts it replaces")
     dsub = dr.add_subparsers(dest="drift_cmd", metavar="step", parser_class=Parser)
     di = dsub.add_parser("init", help="write a starting mods file from your mod's plugin")
     di.add_argument("plugin", help="your mod's plugin (.esm/.esp/.esl)")
@@ -84,7 +85,8 @@ def build_parser():
         else:
             x.add_argument("--baseline", required=True, metavar="FILE", help="the baseline written by snapshot")
             x.add_argument("--json", action="store_true", help="print the findings as JSON")
-        x.add_argument("--pex-tools", metavar="FOLDER", help="the sf-pex-tools folder (needed for function checks)")
+        x.add_argument("--pex-tools", metavar="FOLDER", help="the sf-pex-tools folder (needed for function and "
+                                                             "replaced-script checks)")
         where(x)
         common(x)
 
@@ -399,7 +401,8 @@ def cmd_drift(args):
             nf = sum(len(v) for v in s.get("functions", {}).values())
             # Master names from the plugin header and archive names from the mods file: escaped.
             say(log.show(f"  {m}: {len(s['records'])} record(s)" + (f", {staged} with quest stages" if staged else "")
-                         + (f", {nf} function(s) in {len(s['functions'])} script(s) from {s['ba2']}" if nf else "")))
+                         + (f", {nf} function(s) in {len(s['functions'])} script(s) from {s['ba2']}" if nf else "")
+                         + (f", {len(s['replaces'])} script(s) your mod replaces" if s.get("replaces") else "")))
         for note in notes:
             say(log.show(f"note: {note}"))  # master and script names, error text
         say_warnings()
@@ -411,7 +414,7 @@ def cmd_drift(args):
                 "\"scripts not read\" note says why init couldn't), then run drift snapshot.")
         elif mods["masters"]:
             say("Next: check the file, add anything else your mod relies on, then run drift snapshot "
-                "(with sf-pex-tools, for the function checks).")
+                "(with sf-pex-tools, for the script checks).")
         else:  # an empty file: snapshot would refuse it, so say what it needs first
             say(f"Next: {args.out} has nothing to watch yet. Add at least one master with the records, quest stages "
                 f"or script functions your mod relies on (README section 'The mods file', "
@@ -431,7 +434,7 @@ def cmd_drift(args):
             return fail(f"{args.baseline} isn't an sf-patch-day baseline. Fix: run drift snapshot to make one.")
         drift.check_baseline(base, args.baseline)
     tools, tools_msg = (None, "no functions listed")
-    if any(s.get("functions") for s in mods["masters"].values()):
+    if any(s.get("functions") or s.get("replaces") for s in mods["masters"].values()):
         tools, tools_msg = pextools.find(args.pex_tools)
         if tools is None and args.pex_tools:
             return fail(tools_msg)
@@ -441,6 +444,8 @@ def cmd_drift(args):
         for name, e in now["masters"].items():
             missing = [k for k, v in e["records"].items() if v is None]
             gone = [s for s, v in (e.get("functions") or {}).items() if v is None]
+            replaced = e.get("replaces") or {}
+            lost = [s for s, v in replaced.items() if v is None]
             # Names from the mods file, escaped like every other report line that holds outside text.
             say(log.show(
                 f"{name}: {len(e['records'])} record(s) ({len(missing)} not found"
@@ -449,7 +454,10 @@ def cmd_drift(args):
                 + (f", {sum(len(v or {}) for v in e['functions'].values())} function(s)" if e.get("functions") else "")
                 + (f", scripts not found (check the path and the \"ba2\" archive name): {', '.join(gone)}"
                    if gone else "")
-                + (f"; function checks skipped: {e['functions_skipped']}" if e.get("functions_skipped") else "")))
+                + (f", {len(replaced) - len(lost)} replaced script(s)" if replaced else "")
+                + (f", replaced scripts not found in its archives (check the path): {', '.join(lost)}" if lost else "")
+                + (f"; function checks skipped: {e['functions_skipped']}" if e.get("functions_skipped") else "")
+                + (f"; replaced-script checks skipped: {e['replaces_skipped']}" if e.get("replaces_skipped") else "")))
             for warning in drift.not_found(mods["masters"][name], e):
                 say(log.show(f"  not found (check the name): {warning}"))
         say_warnings()

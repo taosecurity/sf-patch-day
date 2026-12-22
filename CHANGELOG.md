@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+### What's new
+
+- `drift` watches the master scripts your mod replaces with its own copy. `init` lists them under a new `replaces` part of the mods file, `snapshot` keeps a hash of the master's own copy, and `check` reports when an update changed it or removed it (exit 2). These checks need sf-pex-tools.
+- If your mods file is from an earlier version, run `init` again into a new file, or add `replaces` by hand, then take a new baseline.
+
+### Example
+
+Made-up files:
+
+    > .\sf-patch-day.cmd drift check --mods mods.json --baseline baseline.json --data Data
+    OK     ExampleCreation.esm: unchanged since 2026-12-22 (MyMod.esm)
+    ACTION   scripts/EC/DoorScript.pex: CHANGED in ExampleCreation - Main.ba2, and MyMod.esm replaces it: compare the new source with your copy and rebuild
+    RESULT: ACTION NEEDED: rebuild the mods named above (exit 2)
+
 ## 0.7.0 (2026-12-22)
 
 ### What's new

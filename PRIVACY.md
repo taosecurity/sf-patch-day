@@ -10,7 +10,8 @@ sf-patch-day runs on your own computer, offline. It collects no data and sends n
 - It starts no other programs. It never loads or runs the DLLs or programs it checks: it only reads their bytes
   (headers, version data, export and import names, signature data, and the text it searches). A PyInstaller
   program's contents are decompressed in memory, never written to disk or run.
-- It loads sf-pex-tools' Python files only when a mods file lists script functions, from the folder you name with
+- It loads sf-pex-tools' Python files only for `drift`: `init` reads your mod's scripts with it, and `snapshot` and
+  `check` use it when a mods file lists script functions or replaced scripts. It comes from the folder you name with
   `--pex-tools`, the `SF_PEX_TOOLS` environment variable, or a `sf-pex-tools` folder next to its own folder.
 
 ## What it reads
@@ -24,6 +25,8 @@ sf-patch-day runs on your own computer, offline. It collects no data and sends n
 - the game folder: `Starfield.exe`'s and SFSE's version data, the folder names in the game folder, `Data` and
   `Data\SFSE` (to find the plugins folder in any spelling), the `Data\SFSE\Plugins` folder, the master plugins and
   archives your mods file names, and, for `fingerprint`, the masters of the plugin you name;
+- for `drift`: your mod's plugin, scripts and archives (`init`), the masters' script archives, and, for the
+  replaced-script check, every archive named after that master (`<Master> - <name>.ba2`);
 - to find the game when you don't give `--game` or `--data`: Steam's location from the Windows registry
   (`SteamPath`, `InstallPath`), Steam's `libraryfolders.vdf`, and whether `<drive>:\XboxGames\Starfield\Content`
   exists on each drive.

@@ -3,11 +3,12 @@
 """drift: did a game or Creation update change what a mod relies on?
 
 A mods file (JSON) lists, per master plugin (Starfield.esm, a DLC, a Creation or another mod), the records a mod
-relies on by Editor ID, the quest stages its scripts set, and the master's script functions it calls by name.
+relies on by Editor ID, the quest stages its scripts set, the master's script functions it calls by name, and the
+master's scripts it replaces with its own copy.
 `snapshot` writes a baseline of those facts; `check` compares the installed masters with the baseline.
 
 The baseline holds only file sizes, hashes, FormIDs, stage numbers, condition counts and function names with
-their argument counts. It never holds record contents or script code.
+their argument counts, and the hashes and sizes of replaced scripts. It never holds record contents or script code.
 """
 import datetime
 import hashlib
@@ -78,6 +79,9 @@ def validate_mods(mods):
         if isinstance(spec.get("functions"), dict):
             for n in twice(list(spec["functions"])):
                 p.append(f'"{name}": script "{n}" is listed twice (paths ignore case and slash direction)')
+        if isinstance(spec.get("replaces"), list):
+            for n in twice([s for s in spec["replaces"] if isinstance(s, str)]):
+                p.append(f'"{name}".replaces: script "{n}" is listed twice (paths ignore case and slash direction)')
     for name, spec in mods["masters"].items():
         if not isinstance(spec, dict):
             p.append(f'"{name}": must be an object')
@@ -112,6 +116,9 @@ def validate_mods(mods):
                     isinstance(k, str) and isinstance(v, list) and all(isinstance(n, str) for n in v)
                     for k, v in funcs.items()):
                 p.append(f'"{name}".functions must map "scripts/<path>.pex" to a list of function names')
+        rep = spec.get("replaces", [])
+        if not isinstance(rep, list) or not all(isinstance(s, str) for s in rep):
+            p.append(f'"{name}".replaces must be a list of script paths, such as ["scripts/<path>.pex"]')
     return p
 
 
@@ -176,6 +183,34 @@ def script_functions(tools, ba2_path, scripts):
     return out
 
 
+def replaced_copies(tools, master, dirs, wanted):
+    """{script: {archive file name: {"sha256", "size"}} or None when no archive holds it}: the master's own copies of
+    the scripts a mod replaces. Only the master's archives are read, never a loose file, which may be the mod's."""
+    from .scripts import own_archives
+    ba2 = tools.ba2
+    out = {s: {} for s in wanted}
+    for path in own_archives(os.path.splitext(master)[0], dirs):
+        try:
+            with ba2.Archive(path) as a:
+                index = {e["key"]: e for e in a.entries}
+                for script in wanted:
+                    key = ba2.name_key(script)
+                    e = index.get(key)
+                    if e is None:
+                        continue
+                    if key in a.duplicates:
+                        raise DriftError(f"{path}: {script} is stored more than once; can't tell which one the game "
+                                         f"uses")
+                    a.check_can_unpack([e])
+                    data = a.read(e)
+                    out[script][os.path.basename(path)] = {"sha256": hashlib.sha256(data).hexdigest(),
+                                                           "size": len(data)}
+                    log.info("drift", f"{path}: {script}: {len(data)} bytes, replaced by the mod")
+        except (ba2.BA2Error, OSError) as e:
+            raise DriftError(f"{path}: {e}")
+    return {s: copies or None for s, copies in out.items()}
+
+
 def find_file(name, dirs, what):
     p = find_plugin(name, dirs)
     if not p:
@@ -235,6 +270,12 @@ def take(mods, dirs, tools=None, tools_msg=""):
                     # Papyrus names ignore case: match the mods file's spelling to the script's either way.
                     low = {k.lower(): v for k, v in got[s].items()}
                     entry["functions"][s] = {n: low[n.lower()] for n in names if n.lower() in low}
+        if spec.get("replaces"):
+            if tools is None:
+                entry["replaces"] = None
+                entry["replaces_skipped"] = tools_msg or "sf-pex-tools not found"
+            else:
+                entry["replaces"] = replaced_copies(tools, name, dirs, spec["replaces"])
         snap["masters"][name] = entry
     return snap
 
@@ -282,6 +323,41 @@ def check_baseline(base, path):
                              f"(only after checking your mod works with the masters as they are now).")
 
 
+def _hashes(copies):
+    return {c["sha256"] for c in copies.values()}
+
+
+def compare_replaced(name, spec, users, was_all, now_all):
+    """compare()'s lines for the master scripts the mod replaces. Contents are compared, not archive names: a script
+    that only moved to another archive of the same master is unchanged."""
+    if was_all is None:
+        return [(NOTE, f"  {name}: no baseline for the scripts {users} replaces (the snapshot is from before "
+                       f"sf-patch-day 0.8.0, from before the mods file listed them, or ran without sf-pex-tools). If "
+                       f"nothing else here needs a rebuild, run snapshot --force now; otherwise {RESNAPSHOT}")]
+    lines, same = [], 0
+    was_all = _by_key(was_all)
+    for script in spec["replaces"]:
+        cur, was = now_all[script], was_all.get(_key(script))
+        if _key(script) not in was_all:
+            lines.append((NOTE, f"  {script}: not in the baseline (added to the mods file after the snapshot; "
+                                f"{RESNAPSHOT})"))
+        elif cur is None and was is None:
+            lines.append((NOTE, f"  {script}: not in {name}'s archives now or in the baseline (check the path)"))
+        elif cur is None:
+            lines.append((ACTION, f"  {script}: GONE from {', '.join(was)}, and {users} replaces it: check that your "
+                                  f"copy is still needed"))
+        elif was is None:
+            lines.append((NOTE, f"  {script}: in {', '.join(cur)} now, missing in the baseline"))
+        elif _hashes(cur) != _hashes(was):
+            lines.append((ACTION, f"  {script}: CHANGED in {', '.join(cur)}, and {users} replaces it: compare the new "
+                                  f"source with your copy and rebuild"))
+        else:
+            same += 1
+    if same:
+        lines.append((OK, f"  {name}: {same} script(s) {users} replaces: the master's copy is unchanged"))
+    return lines
+
+
 def compare(base, now, mods):
     """[(level, text)]. ACTION = something the mod uses changed (rebuild); NOTE = changed, not used; SKIP = a check
     that couldn't run; OK = unchanged. Names are matched without regard to case, as the game does, so fixing a
@@ -297,6 +373,8 @@ def compare(base, now, mods):
         base_records = _by_key(b.get("records"))
         if n.get("functions_skipped"):
             lines.append((SKIP, f"{name}: function checks skipped: {n['functions_skipped']}"))
+        if n.get("replaces_skipped"):
+            lines.append((SKIP, f"{name}: replaced-script checks skipped: {n['replaces_skipped']}"))
         same = b["sha256"] == n["sha256"]
         if same:
             lines.append((OK, f"{name}: unchanged since {base.get('taken', '?')} ({users})"))
@@ -343,6 +421,8 @@ def compare(base, now, mods):
                     removed = sorted(set(was.get("stages", [])) - set(cur["stages"]))
                     extra = f"; stages added {added or 'none'}, removed {removed or 'none'}"
                 lines.append((NOTE, f"  {edid}: record changed ({who}: review){extra}"))
+        if n.get("replaces") is not None:  # like functions: compared even when the plugin is the same
+            lines += compare_replaced(name, spec, users, b.get("replaces"), n["replaces"])
         cur_funcs = n.get("functions")
         if cur_funcs is None:
             continue  # skipped (reported above) or none asked for
@@ -395,10 +475,10 @@ def result(lines):
 # ---- init: a starting mods file from a mod's own plugin ----------------------------------------------------------
 def init(mod_path, dirs, tools=None, tools_msg=""):
     """(mods dict, notes, summary) listing every master record the mod overrides, as copied records, and, when
-    sf-pex-tools is given (tools), the master script functions the mod's scripts call and the master quest stages
-    they set. summary: counts for the report: "records" overridden, "functions" called, "quests" added for their
-    stages, "staged" master quests whose stages the scripts set (added or overridden), "scripts" of the mod's own
-    read (None without sf-pex-tools)."""
+    sf-pex-tools is given (tools), the master script functions the mod's scripts call, the master quest stages
+    they set and the master scripts the mod replaces. summary: counts for the report: "records" overridden,
+    "functions" called, "quests" added for their stages, "staged" master quests whose stages the scripts set (added
+    or overridden), "scripts" of the mod's own read (None without sf-pex-tools)."""
     clear_cache()
     check_copies(mod_path)  # before reading it: a second copy may explain a failure
     try:
@@ -432,7 +512,8 @@ def init(mod_path, dirs, tools=None, tools_msg=""):
                "staged": 0, "scripts": None}
     if tools is None:
         notes.append(f"scripts not read: {tools_msg or 'sf-pex-tools not found'}. With sf-pex-tools, init also "
-                     f"lists the master script functions your scripts call and the master quest stages they set")
+                     f"lists the master script functions your scripts call, the master quest stages they set and the "
+                     f"master scripts your mod replaces")
         if not masters:
             notes.append("the plugin overrides no master records with Editor IDs; add records your scripts use by "
                          "hand")
@@ -448,8 +529,8 @@ def init(mod_path, dirs, tools=None, tools_msg=""):
             notes.append("found nothing to watch: the plugin overrides no master records with Editor IDs, and its "
                          "scripts call no master script functions and set no master quest stages")
         about = (f"Made by sf-patch-day {VERSION} drift init from {mod}: the master records it overrides, the master "
-                 f"script functions its scripts call and the master quest stages they set. Add anything else it "
-                 f"relies on by hand; see the README.")
+                 f"script functions its scripts call, the master quest stages they set and the master scripts it "
+                 f"replaces. Add anything else it relies on by hand; see the README.")
         if summary["scripts"] is None:  # the script part failed (its note says why)
             about = (f"Made by sf-patch-day {VERSION} drift init from {mod}; its scripts couldn't be read. Add quest "
                      f"stages your scripts set and master script functions they call by name; see the README.")
@@ -519,3 +600,5 @@ def _add_script_part(mod_path, dirs, tools, masters, notes, summary):
         spec["functions"] = {s: sorted(f, key=str.lower)
                              for s, f in sorted(funcs[master]["scripts"].items(), key=lambda kv: kv[0].lower())}
         summary["functions"] += sum(len(v) for v in spec["functions"].values())
+    for master, stored in sorted(stats["replaced"].items(), key=lambda kv: kv[0].lower()):
+        spec_for(master)["replaces"] = sorted(stored, key=str.lower)

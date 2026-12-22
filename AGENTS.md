@@ -14,7 +14,7 @@ Use sf-patch-day after a Starfield game update, or before installing an SFSE plu
   a pattern scanner (else "says signature scans, but no pattern-scan signs found"), and a "can't tell" plugin gets
   a "framework hints" line.
 - `drift`: for a mod author, whether an update changed the records, quest stages or script functions their mod
-  relies on in a master plugin (exit 2 = rebuild).
+  relies on in a master plugin, or a master script their mod replaces with its own copy (exit 2 = rebuild).
 - `creations`: which Creations were added, removed or updated (version, title, files, size, achievement-friendly)
   since a copy of the game's `ContentCatalog.txt` saved on an earlier run.
 - `scan`: for any downloaded Windows program or DLL (not only SFSE plugins), what it is (native, .NET,
@@ -28,18 +28,19 @@ Don't use it to edit plugins, turn mods on or off, or download anything. It does
 ## 2. Prerequisites
 
 - Python 3.11 or newer (`python --version`). No other packages.
-- Optional, for drift only (init reading the mod's scripts, and the function checks of snapshot and check):
+- Optional, for drift only (init reading the mod's scripts, and the function and replaced-script checks of snapshot
+  and check):
   sf-pex-tools 0.2.0 from https://github.com/taosecurity/sf-pex-tools/releases.
 
 ## 3. Install
 
 1. Download `sf-patch-day-<version>.zip` and its `.sha256` from https://github.com/taosecurity/sf-patch-day/releases.
    The direct links have a `v` before the version in the tag:
-   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.7.0/sf-patch-day-0.7.0.zip` (add `.sha256`
+   `https://github.com/taosecurity/sf-patch-day/releases/download/v0.8.0/sf-patch-day-0.8.0.zip` (add `.sha256`
    for the checksum file).
-2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.7.0.zip SHA256` (Windows)
-   or `sha256sum sf-patch-day-0.7.0.zip` (Linux). It must match the `.sha256` file.
-3. Unzip it. The zip holds one folder, `sf-patch-day-0.7.0\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
+2. Check the hash, in the folder that holds the zip: `certutil -hashfile sf-patch-day-0.8.0.zip SHA256` (Windows)
+   or `sha256sum sf-patch-day-0.8.0.zip` (Linux). It must match the `.sha256` file.
+3. Unzip it. The zip holds one folder, `sf-patch-day-0.8.0\`, with `sf-patch-day.py`, `sf-patch-day.cmd` and
    `sf_patch_day\` inside. "The unzipped folder" below means that folder.
 4. Optional: unzip sf-pex-tools 0.2.0 into a folder named `sf-pex-tools` next to the `sf-patch-day` folder.
 
@@ -54,7 +55,7 @@ python -I tests/test_scan.py
 ```
 
 It must end with `OK` (some tests say `skipped` when sf-pex-tools isn't installed; that's fine). Then
-`python -I sf-patch-day.py --version` prints `sf-patch-day 0.7.0`.
+`python -I sf-patch-day.py --version` prints `sf-patch-day 0.8.0`.
 
 ## 5. Common tasks
 
@@ -93,8 +94,13 @@ names (attached, fragment and alias scripts), the `.pex` files under `Scripts\` 
 it on the plugin in the mod's own folder: in the shared Data folder only loose scripts in the mod's own namespace,
 or, without a namespace, named by its plugin or used by its own scripts (a helper it calls, a parent it extends),
 count as the mod's; a helper whose functions are all native (an SFSE plugin's script) doesn't. It adds the master script functions they call (`ba2` and
-`functions`) and the master quests they set stages on (`records` with `stages`); README.md "What init finds in your scripts" lists what it can't see. Without
-sf-pex-tools, init prints `note: scripts not read: ...` and the author adds those by hand. A `note:` line saying a
+`functions`), the master quests they set stages on (`records` with `stages`) and the master scripts the mod ships
+its own copy of (`replaces`); README.md "What init finds in your scripts" lists what it can't see. Without
+sf-pex-tools, init prints `note: scripts not read: ...` and the author adds those by hand. In the shared Data
+folder init doesn't list loose copies of master scripts under `replaces` (a `note:` line names them). A mods file
+written before 0.8.0 has no `replaces`, so `check` is silent about replaced scripts: run `init` again into a new
+file, or add the list by hand, then take a new baseline with `snapshot --force` only if `check` found nothing that
+needs a rebuild. A `note:` line saying a
 call passes a different number of arguments than the installed master takes, or calls a function no master defines
 now, means the mod was built against another game version. A `--pex-tools` folder that doesn't hold sf-pex-tools
 stops init with exit 3 before anything is written. When init finds nothing it can watch by name (no overridden
@@ -168,6 +174,8 @@ is added.
   and input files. A long-path
   prefix (`\\?\`) can slip past the game-folder write check. On Linux, folders that differ only in case
   are not both named (the first in name order is used).
+- drift's replaced-script check compares the master's archive copies only, and says that one changed, not whether
+  the mod's copy still works.
 - drift sees only what the mods file lists. init reads the mod's scripts only with sf-pex-tools, and can't see
   quests or stage numbers worked out while the game runs, or calls made through another object's functions. A
   mod's changed copy of a master script counts as the mod's own; the mod is never listed as its own master.

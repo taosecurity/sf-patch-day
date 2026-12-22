@@ -36,7 +36,8 @@
       "type": "object",
       "description": "Script path inside the archive -> function names your scripts call by name.",
       "additionalProperties": {"type": "array", "items": {"type": "string"}}
-     }
+     },
+     "replaces": {"type": "array", "items": {"type": "string"}, "description": "Paths of this master's scripts that your mod replaces with its own copy (scripts/<path>.pex): any change to the master's copy means compare and rebuild."}
     }
    }
   }

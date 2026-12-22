@@ -7,6 +7,7 @@ archive; they need sf-pex-tools (SF_PEX_TOOLS, or a sf-pex-tools folder next to 
 """
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -1593,6 +1594,141 @@ class TestDriftFunctions(Temp):
         self.assertIn("Gone.pex: script GONE", out)
         self.assertEqual(run("drift", "check", "--mods", mods, "--baseline", base, "--data", data,
                              "--pex-tools", self.p("nowhere"))[0], 3)
+
+
+@unittest.skipIf(TOOLS is None, "sf-pex-tools not found (set SF_PEX_TOOLS)")
+class TestDriftReplacedScripts(Temp):
+    """A master script the mod ships its own copy of: init lists it, snapshot keeps the hash of the master's own copy
+    and check reports when an update changed that copy (0.8.0)."""
+    API = "scripts/TM/Api.pex"
+
+    def setUp(self):
+        super().setUp()
+        self.data, self.src = self.p("Data"), self.p("src")
+        tm_world(self.data)
+        self.old_api = mk.pex("TM:Api", "TM:Base", functions=[("Ping", [("aiValue", "Int")], [], [])])
+        self.archive(self.old_api)
+        self.mod = os.path.join(self.src, "ScriptMod.esm")
+        write(self.mod, mk.plugin(0x1, ["Starfield.esm", "TestMaster.esm"]))
+        write(os.path.join(self.src, "ScriptMod - Main.ba2"), mk.ba2([
+            (self.API, mk.pex("TM:Api", "TM:Base", functions=[("Mine", [], [], [])]))]))
+        self.mods, self.base = self.p("mods.json"), self.p("base.json")
+
+    def archive(self, api, name="TestMaster - Main.ba2"):
+        """The master's archive, with this copy of TM:Api (None: without it)."""
+        files = [("scripts/TM/Base.pex", tm_base())] + ([(self.API, api)] if api else [])
+        write(os.path.join(self.data, name), mk.ba2(files))
+
+    def drift(self, step, *extra):
+        given = {"init": [self.mod, "-o", self.mods], "snapshot": ["--mods", self.mods, "-o", self.base],
+                 "check": ["--mods", self.mods, "--baseline", self.base]}[step]
+        return run("drift", step, *given, "--data", self.data, "--pex-tools", TOOLS.folder, *extra)
+
+    def init_and_snapshot(self):
+        for step in ("init", "snapshot"):
+            code, out = self.drift(step)
+            self.assertEqual(code, 0, out)
+        return out
+
+    def test_update_changed_the_masters_copy(self):
+        code, out = self.drift("init")
+        self.assertEqual(code, 0, out)
+        self.assertIn("  TestMaster.esm: 0 record(s), 1 script(s) your mod replaces", out)
+        with open(self.mods, encoding="utf-8") as f:
+            m = json.load(f)
+        self.assertEqual(m["masters"]["TestMaster.esm"]["replaces"], [self.API])
+        self.assertEqual((drift.validate_mods(m), schema_problems(m)), ([], []))
+        code, out = self.drift("snapshot")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 replaced script(s)", out)
+        with open(self.base, encoding="utf-8") as f:
+            got = json.load(f)["masters"]["TestMaster.esm"]["replaces"]
+        self.assertEqual(got, {self.API: {"TestMaster - Main.ba2": {
+            "sha256": hashlib.sha256(self.old_api).hexdigest(), "size": len(self.old_api)}}})
+        code, out = self.drift("check")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 script(s) ScriptMod.esm replaces: the master's copy is unchanged", out)
+        # The update changes the archive only; the plugin stays the same.
+        self.archive(mk.pex("TM:Api", "TM:Base", functions=[("Ping", [], [], [])]))
+        code, out = self.drift("check")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"ACTION   {self.API}: CHANGED in TestMaster - Main.ba2, and ScriptMod.esm replaces it", out)
+
+    def test_gone_and_moved(self):
+        self.init_and_snapshot()
+        self.archive(None)
+        code, out = self.drift("check")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{self.API}: GONE from TestMaster - Main.ba2", out)
+        self.archive(self.old_api, "TestMaster - Patch.ba2")  # the same copy, now in another archive
+        code, out = self.drift("check")
+        self.assertEqual(code, 0, out)
+
+    def test_loose_copies_are_never_read_as_the_masters(self):
+        # The mod installed in the Data folder with its copy loose: the master's archive copy is what is hashed.
+        self.init_and_snapshot()
+        write(os.path.join(self.data, "Scripts", "TM", "Api.pex"), b"the mod's loose copy")
+        code, out = self.drift("check")
+        self.assertEqual(code, 0, out)
+
+    def test_loose_copy_in_the_mods_own_folder(self):
+        os.remove(os.path.join(self.src, "ScriptMod - Main.ba2"))
+        write(os.path.join(self.src, "Scripts", "TM", "Api.pex"), self.old_api)
+        mods, _notes, _summary = drift.init(self.mod, [self.data], TOOLS)
+        self.assertEqual(mods["masters"]["TestMaster.esm"]["replaces"], [self.API])
+
+    def test_loose_copy_in_the_shared_data_folder_is_a_note(self):
+        mod = os.path.join(self.data, "ScriptMod.esm")
+        shutil.copy(self.mod, mod)
+        write(os.path.join(self.data, "Scripts", "TM", "Api.pex"), self.old_api)
+        mods, notes, _summary = drift.init(mod, [self.data], TOOLS)
+        self.assertEqual(mods["masters"], {})
+        self.assertTrue(any(f"which mod they come from: {self.API}. If your mod ships one" in n for n in notes), notes)
+
+    def test_baseline_from_before_0_8_0(self):
+        self.init_and_snapshot()
+        with open(self.base, encoding="utf-8") as f:
+            b = json.load(f)
+        del b["masters"]["TestMaster.esm"]["replaces"]
+        with open(self.base, "w", encoding="utf-8") as f:
+            json.dump(b, f)
+        code, out = self.drift("check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no baseline for the scripts ScriptMod.esm replaces", out)
+        self.assertIn("run snapshot --force now", out)
+
+    def test_names_to_check(self):
+        with open(self.mods, "w", encoding="utf-8") as f:
+            json.dump({"masters": {"TestMaster.esm": {"replaces": ["Scripts\\tm\\API.pex", "scripts/TM/Typo.pex"]}}}, f)
+        code, out = self.drift("snapshot")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 replaced script(s), replaced scripts not found in its archives (check the path): "
+                      "scripts/TM/Typo.pex", out)
+        with open(self.mods, "w", encoding="utf-8") as f:
+            json.dump({"masters": {"TestMaster.esm": {"replaces": [self.API, "scripts/TM/Typo.pex",
+                                                                   "scripts/TM/Base.pex"]}}}, f)
+        code, out = self.drift("check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Typo.pex: not in TestMaster.esm's archives now or in the baseline", out)
+        self.assertIn("Base.pex: not in the baseline (added to the mods file after the snapshot", out)
+        self.assertIn("1 script(s) your mod replaces: the master's copy is unchanged", out)
+
+    def test_mods_file_problems(self):
+        def problems(value):
+            return drift.validate_mods({"masters": {"TestMaster.esm": {"replaces": value}}})
+        self.assertIn("must be a list of script paths", problems({"scripts/X.pex": []})[0])
+        self.assertIn("is listed twice", problems(["scripts/X.pex", "Scripts\\x.pex"])[0])
+
+
+class TestReplacedScriptsSkipped(Temp):
+    def test_without_pex_tools(self):
+        write(self.p("Data", "Starfield.esm"), mk.plugin(0x1))
+        write(self.p("Data", "TestMaster.esm"), master_esm())
+        mods = {"masters": {"TestMaster.esm": {"replaces": ["scripts/TM/Api.pex"]}}}
+        base = drift.take(mods, [self.p("Data")], None, "sf-pex-tools not found")
+        lines = drift.compare(base, base, mods)
+        self.assertIn((drift.SKIP, "TestMaster.esm: replaced-script checks skipped: sf-pex-tools not found"), lines)
+        self.assertEqual(drift.result(lines)[0], 1)
 
 
 # ---- drift init reads the mod's scripts --------------------------------------------------------------------------

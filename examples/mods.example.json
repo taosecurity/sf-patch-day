@@ -12,7 +12,8 @@
    ],
    "functions": {
     "scripts/ExampleCreation/EC_MainQuest01Script.pex": ["GiveReward", "SkipIntro"]
-   }
+   },
+   "replaces": ["scripts/ExampleCreation/EC_DoorScript.pex"]
   }
  }
 }

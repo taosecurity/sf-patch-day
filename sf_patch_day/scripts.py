@@ -11,7 +11,8 @@ From their code it finds:
   (a function a script inherits is listed under the parent that defines it), with the number of arguments;
 - every SetStage / SetCurrentStageID call on a quest that lives in a master, when the quest comes from a script
   property the mod's plugin fills (or from the script's own quest, when the mod attaches it to a master quest),
-  with the stage number when it is a constant or an Int property the plugin fills.
+  with the stage number when it is a constant or an Int property the plugin fills;
+- every master script the mod replaces: its own archive or loose files hold a script of the same path.
 
 Master scripts are found in the masters' own archives (`<Master> - *.ba2`, general archives only) in the search
 folders. Nothing is written; only the Data folder (and --plugin-dir folders) and the mod's own folder are read.
@@ -598,7 +599,8 @@ def _named_by(path, dirs):
 def analyze(mod_path, dirs, tools):
     """(functions, quests, notes, stats).
     functions: {master: {"ba2": archive file name, "scripts": {stored script name: {function: params}}}};
-    quests: {(master, FormID in the mod's numbering): {"stages": set, "unknown": bool, "by": set of scripts}}.
+    quests: {(master, FormID in the mod's numbering): {"stages": set, "unknown": bool, "by": set of scripts}};
+    stats["replaced"]: {master: [stored names of its scripts that the mod ships its own copy of]}.
 
     Which copy of a script counts, as in the game: a loose file beats every archive, and a later archive beats an
     earlier one. A script whose winning copy is the mod's own (its archive, or a loose file it ships) is analyzed as
@@ -639,6 +641,7 @@ def analyze(mod_path, dirs, tools):
             if not found and m.lower() != mod.lower():
                 no_archive.append(m)
         master_archive_keys = set(lib.where)
+        master_stored = {k: (v[0][0], v[1]) for k, v in lib.where.items()}  # key -> (master, stored name)
         for path in own_archives(base, [folder]):
             lib.add_archive(path, (mod, os.path.basename(path), None))
         # The mod's archive copy of a master script replaces the master's: it's the mod's own script now.
@@ -753,6 +756,18 @@ def analyze(mod_path, dirs, tools):
         master_keys = master_archive_keys - own  # the scripts whose winning copy is a master's
         found_own = set(own)  # whose scripts: every own script found, read or not (ownership in _stage_calls)
         own = read  # what's analyzed: the scripts actually read
+        replaced = {}
+        for k in sorted(found_own & master_archive_keys):
+            if master_stored[k][0].lower() != mod.lower():  # a damaged plugin can list itself as a master
+                replaced.setdefault(master_stored[k][0], []).append(master_stored[k][1])
+        stats["replaced"] = replaced
+        unowned = sorted(master_stored[k][1] for k in (master_archive_keys & set(loose_keys)) - found_own)
+        if unowned:
+            more = f" and {len(unowned) - 20} more" if len(unowned) > 20 else ""
+            notes.append(f"{scripts_root} holds loose copies of {len(unowned)} master script(s), and init can't tell "
+                         f"which mod they come from: {', '.join(unowned[:20])}{more}. If your mod ships one, add it "
+                         f"to that master's \"replaces\" list by hand, or run init on the plugin in your mod's own "
+                         f"folder")
         stats["own"] = len([k for k in own if lib.get(k)])
         functions, mismatches, missing, shadowed = {}, set(), set(), set()
 
