@@ -676,7 +676,8 @@ RESULT: COMPARED: 0 added, 0 removed, 5 changed, 5 unchanged (evidence only, not
 ```
 
 When a side keeps all its files in one top folder (often named by version) and more names match without it, names are
-compared inside that folder, and the report says so. Added programs aren't looked into: run `scan` on them. `--json`
+compared inside that folder, and the report says so. Added programs and zips aren't looked into: run `scan` on them.
+For a changed zip inside a release, only its size and hash are given: run `scan --compare` on its old and new copy. `--json`
 gives `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each with `program`: `link_time`, `signature`,
 `imports`, `findings`, `how_sure` and `problems`), `unchanged`, `summary`, `problems` and `exit`. A program that holds
 no link date (most .NET DLLs and Go programs) shows `none`, and `null` in `--json`. Go and Rust programs store their

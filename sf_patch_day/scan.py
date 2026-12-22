@@ -675,6 +675,8 @@ def compare_report(rep, show_all=False):
         lines.append(f"  SHA-256 old {c['old']['sha256']}")
         lines.append(f"  SHA-256 new {c['new']['sha256']}")
         p = c["program"]
+        if c["file"].lower().endswith(".zip"):
+            lines.append("  NOTE: the files inside this zip weren't compared: run scan --compare on its old and new copy")
         if p is None:
             continue
         if "error" in p:
@@ -705,8 +707,8 @@ def compare_report(rep, show_all=False):
         lines.append(f"  how sure: {'; '.join(dict.fromkeys(p['how_sure']['new'] + p['how_sure']['old']))}")
     for p in rep["problems"]:
         lines.append(f"PROBLEM: {p['path']}: {p['problem']}")
-    if any(f["file"].lower().endswith(KINDS_OF_FILE) for f in rep["added"]):
-        lines.append("Added programs aren't looked into here: run scan on them.")
+    if any(f["file"].lower().endswith(KINDS_OF_FILE + (".zip",)) for f in rep["added"]):
+        lines.append("Added programs and zips aren't looked into here: run scan on them.")
     sm = rep["summary"]
     lines.append("")
     counts = f"{sm['added']} added, {sm['removed']} removed, {sm['changed']} changed, {sm['unchanged']} unchanged"

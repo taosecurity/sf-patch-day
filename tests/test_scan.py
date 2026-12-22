@@ -847,6 +847,22 @@ class TestCompare(Temp):
                              {"web addresses": {url: ["https://api.mytool.org/v1"], host: []},
                               "host names": {url: [], host: ["old.mytool.org"]}})
 
+    def test_zip_inside_a_release(self):
+        sides = []
+        for side, imports in (("old", PLAIN_IMPORTS), ("new", NET_IMPORTS)):
+            folder = os.path.join(self.tmp, side)
+            os.mkdir(folder)
+            self.zip(os.path.join(side, "Tool.ZIP"), {"plugin.dll": mk.pe_file(imports=imports)})
+            sides.append(folder)
+        code, text = run("scan", "--compare", *sides)
+        self.assertEqual(code, 0)
+        self.assertIn("  NOTE: the files inside this zip weren't compared: run scan --compare on its old and new copy",
+                      text)
+        self.assertNotIn("Added programs", text)
+        self.zip(os.path.join("new", "Extra.zip"), {"x.dll": b"1"})
+        self.assertIn("Added programs and zips aren't looked into here: run scan on them.",
+                      run("scan", "--compare", *sides)[1])
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
