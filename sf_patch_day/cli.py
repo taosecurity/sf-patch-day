@@ -218,7 +218,7 @@ def _same_target(a, b):
 
 def check_output(args):
     """Refuses a --log or -o/--out path that would destroy something: a game or mod file name (.esm, .ba2, .dll and
-    the like), a folder, a Windows file-stream name (a colon in the name), or a file that is also one of the run's
+    the like), a folder, on Windows a file-stream name (a colon in the name), or a file that is also one of the run's
     inputs (the same file in other letter case, through a .. segment, a trailing dot, or a link). Nothing is written
     first."""
     ins = [getattr(args, n) for n in INPUT_OPTIONS if isinstance(getattr(args, n, None), str)]
@@ -232,7 +232,7 @@ def check_output(args):
             why = "is a folder, not a file"
         elif os.path.splitext(name.rstrip(". "))[1].lower() in NOT_FOR_OUTPUT:
             why = "has the name of a plugin, archive or program, which a report never is"
-        elif ":" in os.path.splitdrive(path)[1]:
+        elif os.name == "nt" and ":" in os.path.splitdrive(path)[1]:
             why = "has a colon in the file name (Windows would write to a hidden stream)"
         else:
             for i in ins:

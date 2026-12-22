@@ -2737,5 +2737,19 @@ class TestLogIsNotAnotherOutput(Temp):
         self.assertFalse(os.path.exists(saved))
 
 
+class TestColonOnlyOnWindows(Temp):
+    """(0.7.0) A colon names a hidden stream on Windows only; elsewhere it's an ordinary file-name character."""
+
+    def test_colon(self):
+        import argparse
+        from unittest import mock
+        args = argparse.Namespace(log=self.p("run 12:30.log"), out=None)
+        with mock.patch.object(cli.os, "name", "posix"):
+            cli.check_output(args)
+        with mock.patch.object(cli.os, "name", "nt"):
+            with self.assertRaises(cli.drift.DriftError):
+                cli.check_output(args)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
