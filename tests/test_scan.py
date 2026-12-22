@@ -13,6 +13,7 @@ import tempfile
 import unittest
 import zipfile
 import zlib
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -597,6 +598,14 @@ class TestCompare(Temp):
         code, text = run("scan", "--compare", a, b)
         self.assertEqual(code, 3)
         self.assertIn("PROBLEM: new: x.txt: listed twice", text)
+
+    def test_each_zip_is_opened_once(self):
+        # Once to list and once to hash, however many files it holds: every open reads the whole file table.
+        a = self.zip("a.zip", {f"f{i}.txt": b"x" for i in range(20)})
+        with mock.patch.object(zipfile, "ZipFile", wraps=zipfile.ZipFile) as opened:
+            code, _text = run("scan", "--compare", a, a)
+        self.assertEqual(code, 0)
+        self.assertEqual(opened.call_count, 4)
 
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})

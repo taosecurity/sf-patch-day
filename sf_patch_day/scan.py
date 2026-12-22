@@ -9,6 +9,7 @@ unpacked to disk or sent anywhere. The only outside call is Windows' own signatu
 offline.
 """
 import collections
+import contextlib
 import datetime
 import hashlib
 import math
@@ -423,19 +424,14 @@ BUNDLE_KINDS = (("entry_scripts", "PyInstaller entry scripts"), ("binaries", "Py
                 ("other_packages", "PyInstaller other packages"), ("network_modules", "PyInstaller network modules"))
 
 
-def _sha256(item):
-    """(size, SHA-256) of a file on disk or a zip member, read in pieces and never unpacked to disk."""
+def _sha256(item, z):
+    """(size, SHA-256) of a file on disk, or of a member of the open zip z, read in pieces and never unpacked to
+    disk."""
     h, size = hashlib.sha256(), 0
-    if item.member is None:
-        with open(item.path, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-                size += len(chunk)
-    else:
-        with zipfile.ZipFile(item.path) as z, z.open(item.member) as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                h.update(chunk)
-                size += len(chunk)
+    with (z.open(item.member) if z else open(item.path, "rb")) as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+            size += len(chunk)
     return size, h.hexdigest()
 
 
@@ -550,13 +546,14 @@ def compare(old, new):
             sides = {side: {k.split("/", 1)[1]: (n.split("/", 1)[1], i) for k, (n, i) in files.items()}
                      for side, files in sides.items()}
         hashes, unread = {"old": {}, "new": {}}, set()
-        for side, files in sides.items():
-            for key, (name, item) in files.items():
-                try:
-                    hashes[side][key] = (name, item) + _sha256(item)
-                except READ_ERRORS as e:
-                    problems.append((item.label, f"can't be read ({e})"))
-                    unread.add(key)
+        for side, path in (("old", old), ("new", new)):
+            with contextlib.nullcontext() if os.path.isdir(path) else zipfile.ZipFile(path) as z:
+                for key, (name, item) in sides[side].items():
+                    try:
+                        hashes[side][key] = (name, item) + _sha256(item, z)
+                    except READ_ERRORS as e:
+                        problems.append((item.label, f"can't be read ({e})"))
+                        unread.add(key)
         a, b = hashes["old"], hashes["new"]
         for key in sorted((set(a) | set(b)) - unread):
             if key not in a or key not in b:
