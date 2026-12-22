@@ -591,6 +591,13 @@ class TestCompare(Temp):
             self.assertEqual(code, 3)
             self.assertIn("RESULT: CANNOT CHECK: --compare takes two zips or folders", text)
 
+    def test_names_that_differ_in_case_only(self):
+        a = self.zip("a.zip", {"x.txt": b"one"})
+        b = self.zip("b.zip", {"X.txt": b"two", "x.txt": b"one"})
+        code, text = run("scan", "--compare", a, b)
+        self.assertEqual(code, 3)
+        self.assertIn("PROBLEM: new: x.txt: listed twice", text)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

@@ -444,13 +444,14 @@ READ_ERRORS = (OSError, ValueError, zipfile.BadZipFile, RuntimeError, NotImpleme
 
 
 def _listing(path, side):
-    """({name with / separators: Item}, [problems]) for every file in one zip or folder."""
+    """({lowercase name with / separators: (name, Item)}, [problems]) for every file in one zip or folder."""
     files, problems = {}, []
 
     def add(name, item):
-        if name in files:
-            problems.append((f"{side}: {name}", "listed twice in the zip; only the last copy is compared"))
-        files[name] = item
+        if name.lower() in files:
+            problems.append((f"{side}: {name}", "listed twice (upper and lower case count as the same); only the last "
+                                                "copy is compared"))
+        files[name.lower()] = (name, item)
 
     if os.path.isdir(path):
         def unreadable(e):
@@ -480,7 +481,7 @@ def _listing(path, side):
 
 def _wrapper(files):
     """The one top folder that holds every file, or None."""
-    tops = {name.split("/", 1)[0] if "/" in name else None for name in files}
+    tops = {name.split("/", 1)[0] if "/" in name else None for name, _item in files.values()}
     return tops.pop() if len(tops) == 1 else None
 
 
@@ -546,15 +547,16 @@ def compare(old, new):
         top = _wrapper(sides["old"]), _wrapper(sides["new"])
         if None not in top and top[0].lower() != top[1].lower():
             rep["top_folders_ignored"] = {"old": top[0], "new": top[1]}
-            sides = {side: {n.split("/", 1)[1]: i for n, i in files.items()} for side, files in sides.items()}
+            sides = {side: {k.split("/", 1)[1]: (n.split("/", 1)[1], i) for k, (n, i) in files.items()}
+                     for side, files in sides.items()}
         hashes, unread = {"old": {}, "new": {}}, set()
         for side, files in sides.items():
-            for name, item in files.items():
+            for key, (name, item) in files.items():
                 try:
-                    hashes[side][name.lower()] = (name, item) + _sha256(item)
+                    hashes[side][key] = (name, item) + _sha256(item)
                 except READ_ERRORS as e:
                     problems.append((item.label, f"can't be read ({e})"))
-                    unread.add(name.lower())
+                    unread.add(key)
         a, b = hashes["old"], hashes["new"]
         for key in sorted((set(a) | set(b)) - unread):
             if key not in a or key not in b:
