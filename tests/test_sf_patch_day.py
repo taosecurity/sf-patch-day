@@ -135,7 +135,7 @@ class TestVerdict(unittest.TestCase):
         self.assertEqual(self.v(address=4, structure=0, compatible=[V244]), dlls.LOCKED)  # no structure promise
         self.assertEqual(self.v(address=2, structure=8, compatible=[V244]), dlls.LOCKED)  # old Address Library only
         self.assertEqual(self.v(address=4, structure=8, reserved_breaking=1), dlls.LOCKED)
-        self.assertEqual(self.v(data_version=2, address=4, structure=8), dlls.LOCKED)
+        self.assertEqual(self.v(data_version=0, address=4, structure=8), dlls.LOCKED)
         self.assertEqual(self.v(sfse=mk.game_version(0, 2, 21), sfse_required=mk.game_version(0, 2, 30),
                                 compatible=[V300]), dlls.NEEDS_SFSE)
         self.assertEqual(dlls.verdict(None, self.T, True)[0], dlls.NOT_SFSE)
@@ -2792,6 +2792,34 @@ class TestResultNamesMissingSFSE(Temp):
         code, line = self.result([])
         self.assertEqual(code, 1)
         self.assertIn("no SFSE plugins folder, so no plugins were checked; SFSE for this game version is missing", line)
+
+
+class TestSFSERefuses(Temp):
+    """(0.7.0) The verdicts follow SFSE's own checks, in its order."""
+    T = (1, 16, 300)
+
+    def judge(self, al=True, sfse=None, **kw):
+        path = self.p("Made.dll")
+        write(path, mk.sfse_plugin(**kw))
+        return dlls.judge(dlls.Item("Made.dll", path), self.T, al, sfse)
+
+    def test_data_version(self):
+        """SFSE refuses data version 0 only."""
+        self.assertEqual(self.judge(data_version=2, compatible=[V300])["verdict"], dlls.WORKS)
+        r = self.judge(data_version=0, compatible=[V300])
+        self.assertEqual(r["verdict"], dlls.LOCKED)
+        self.assertIn("version data format 0", r["reason"])
+        self.assertIn("ask its author for a fixed build", r["what_to_do"])
+
+    def test_result_line(self):
+        """A plugin that lists this game version isn't "locked to other game versions"."""
+        write(self.p("Bad", "Made.dll"), mk.sfse_plugin(data_version=0, compatible=[V300]))
+        code, out = run("dlls", "--game-version", "1.16.300", self.p("Bad"))
+        self.assertEqual(code, 2)
+        self.assertIn("RESULT: SFSE refuses some plugins (locked: 1)", out)
+        write(self.p("Bad", "Old.dll"), mk.sfse_plugin(compatible=[V244]))
+        code, out = run("dlls", "--game-version", "1.16.300", self.p("Bad"))
+        self.assertIn("RESULT: some plugins are locked to other game versions (locked: 2)", out)
 
 
 def _bash():

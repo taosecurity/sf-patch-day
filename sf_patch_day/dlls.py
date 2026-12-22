@@ -178,6 +178,8 @@ MAY_FAIL_NO_SIGNS = ("version independent by its version data's signature-scan c
                      "addresses and refuse to load or crash on this version")
 MAY_FAIL_NO_SIGNS_TODO = ("SFSE loads it, but it may use fixed addresses that changed on this version. Test it, or "
                           "check its page")
+BROKEN_TODO = "SFSE refuses it on every game version: turn it off and ask its author for a fixed build"
+LISTS_ONLY = "lists only "  # starts the reason of a plugin locked by its version list
 
 
 def describe_flags(block, scan_signs=None):
@@ -208,30 +210,40 @@ def verdict(block, target, al_present, sfse_version=None, scan_signs=None):
     al_present: True/False whether the Address Library file for `target` was found. sfse_version: SFSE's version
     packed like the block's fields, or None when unknown. scan_signs (as in describe_flags) changes only the
     wording of a MAY FAIL reason, never the verdict: SFSE goes by the version data alone."""
+    return _ruling(block, target, al_present, sfse_version, scan_signs)[:2]
+
+
+def _ruling(block, target, al_present, sfse_version, scan_signs):
+    """verdict()'s answer plus what to do about it: (verdict, reason, what to do)."""
+    def answer(v, reason, todo=None):
+        return v, reason, todo or WHAT_TO_DO[v]
+
     if block is None:
-        return NOT_SFSE, "no SFSEPlugin_Version export"
-    if block["data_version"] != 1:
-        return LOCKED, f"version data format {block['data_version']} (SFSE knows only 1)"
+        return answer(NOT_SFSE, "no SFSEPlugin_Version export")
+    if not block["data_version"]:
+        return answer(LOCKED, "version data format 0, which SFSE refuses", BROKEN_TODO)
     if sfse_version is not None and block["sfse_required"] > sfse_version:
-        return NEEDS_SFSE, (f"asks for SFSE {pe.version_text(block['sfse_required'])}, "
-                            f"installed SFSE is {pe.version_text(sfse_version)}")
+        return answer(NEEDS_SFSE, f"asks for SFSE {pe.version_text(block['sfse_required'])}, "
+                                  f"installed SFSE is {pe.version_text(sfse_version)}")
     a, s = block["address"], block["structure"]
     independent = bool(a & (pe.ADDR_SIG | pe.ADDR_LIB2)) and bool(s & (pe.STRUCT_NONE | pe.STRUCT_1_14_70)) \
         and not block["reserved_breaking"]
     listed = pe.pack_version(*target) in block["compatible"]
     uses_al = bool(a & pe.ADDR_LIB2)
     if not independent and not listed:
-        why = "lists only " + (", ".join(pe.version_text(v) for v in block["compatible"]) or "no versions")
+        why = LISTS_ONLY + (", ".join(pe.version_text(v) for v in block["compatible"]) or "no versions")
         if a & pe.ADDR_LIB2 and not s & (pe.STRUCT_NONE | pe.STRUCT_1_14_70):
             why += " (it uses Address Library but makes no structure promise, so SFSE treats it as locked)"
-        return LOCKED, why
+        return answer(LOCKED, why)
     if uses_al and not al_present:
-        return NEEDS_AL, f"uses Address Library; {al_file_name(target)} was not found"
+        return answer(NEEDS_AL, f"uses Address Library; {al_file_name(target)} was not found")
     if listed:
-        return WORKS, f"lists {pe.version_text(pe.pack_version(*target))}"
+        return answer(WORKS, f"lists {pe.version_text(pe.pack_version(*target))}")
     if uses_al:
-        return WORKS, "version independent; the Address Library file for this version is present"
-    return MAY_FAIL, MAY_FAIL_NO_SIGNS if scan_signs == [] else "version independent by signature scans"
+        return answer(WORKS, "version independent; the Address Library file for this version is present")
+    if scan_signs == []:
+        return answer(MAY_FAIL, MAY_FAIL_NO_SIGNS, MAY_FAIL_NO_SIGNS_TODO)
+    return answer(MAY_FAIL, "version independent by signature scans")
 
 
 def judge(item, target, al_present, sfse_version):
@@ -265,8 +277,7 @@ def judge(item, target, al_present, sfse_version):
         out.update(verdict=UNREADABLE, reason=str(e), what_to_do=WHAT_TO_DO[UNREADABLE])
         log.info("dlls", f"{item.label}: unreadable: {e}")
         return out
-    v, reason = verdict(block, target, al_present, sfse_version, scan_signs)
-    todo = MAY_FAIL_NO_SIGNS_TODO if reason == MAY_FAIL_NO_SIGNS else WHAT_TO_DO[v]
+    v, reason, todo = _ruling(block, target, al_present, sfse_version, scan_signs)
     out.update(verdict=v, reason=reason, what_to_do=todo, imports=imports, risk=found)
     if block is not None:
         out.update(name=block["name"], author=block["author"],
@@ -445,11 +456,13 @@ def _text_lines(rep, how_version):
                                        sum(1 for r in rep["plugins"] if r.get("imports", {}).get("problem"))))
     c = rep["counts"]
     summary = ", ".join(f"{v.lower()}: {c[v]}" for v in ORDER if c.get(v)) or "no DLLs"
+    by_version_list = any(r["verdict"] == LOCKED and r["reason"].startswith(LISTS_ONLY) for r in rep["plugins"])
     word = {0: "everything checked loads", 1: "some plugins wait for an update or need testing",
-            2: "some plugins are locked to other game versions", 3: "some files couldn't be read"}[rep["exit"]]
+            2: "some plugins are locked to other game versions" if by_version_list else "SFSE refuses some plugins",
+            3: "some files couldn't be read"}[rep["exit"]]
     if rep["game_pass"] and rep["exit"] == 2:
         word = "SFSE plugins don't load on the Game Pass version" + (
-            ", and some are locked to other game versions too" if c.get(LOCKED) else "")
+            ", and some are locked to other game versions too" if by_version_list else "")
     if no_folder and rep["exit"] <= 1 and not rep["plugins"]:
         word = "no SFSE plugins folder, so no plugins were checked"
     if rep["sfse"]["sfse_found"] is False and not rep["game_pass"]:
