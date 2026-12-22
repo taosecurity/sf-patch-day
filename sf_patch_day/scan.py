@@ -863,14 +863,16 @@ def text_report(rep, show_strings=False, list_bundle=False):
         if b:
             lines += _bundle_lines(b, show_strings, list_bundle)
         signs = r["network_signs"]
-        unread = any(x["key"] == "dotnet_bundle" for x in r["built_with"])
-        if not signs and unread:
+        keys = {x["key"] for x in r["built_with"]}
+        partly = "pyinstaller_unreadable" in keys or b and (b["unreadable"] or b["cut"])
+        if not signs and "dotnet_bundle" in keys:
             lines.append("  network signs: none found in the launcher; the .NET code bundled inside wasn't checked")
-        elif not signs and (any(x["key"] == "pyinstaller_unreadable" for x in r["built_with"]) or
-                            b and (b["unreadable"] or b["cut"])):
+        elif not signs and partly:
             lines.append("  network signs: none found in what could be read")
         elif not signs:
             lines.append("  network signs: none found")
+        elif signs == ["web addresses"] and (partly or "dotnet_bundle" in keys):
+            lines.append("  network signs: web addresses only in what could be read (often a home page or help link)")
         elif signs == ["web addresses"]:
             lines.append("  network signs: web addresses only (often a home page or help link; nothing else points "
                          "to network use)")

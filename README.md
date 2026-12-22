@@ -738,6 +738,7 @@ What each line means:
 - **network signs:** a one-line summary. "web addresses only" usually means a home page or help link. "network signs
   in other bundled Python packages" can come from a library or from the app's own code: the PyInstaller lines name the
   packages. "none found in what could be read" means a PyInstaller program couldn't be read, or only in part.
+  "web addresses only in what could be read" says the same, also about a .NET single-file app, whose bundled code isn't read.
 - **how sure:** what limits the evidence, such as a packed file, a .NET program, or bundled Python code that
   couldn't be read.
 

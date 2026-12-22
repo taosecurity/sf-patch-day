@@ -1215,6 +1215,16 @@ class TestBundleWords(Temp):
                 text = run("scan", path)[1]
             self.assertIn(want, text, name)
 
+    def test_web_addresses_only_says_when_not_all_was_read(self):
+        web = b"\0https://github.com/someone/sometool\0"
+        toc = [("s", "app", b"x", True)]
+        whole = "web addresses only (often a home page or help link; nothing else points to network use)\n"
+        short = "web addresses only in what could be read (often a home page or help link)\n"
+        for name, exe, want in (("read", mk.pe_file(extra=web) + mk.carchive(toc), whole),
+                                ("unreadable", mk.pe_file(extra=web) + mk.carchive(toc, toc_override=b"\xff" * 40), short),
+                                (".NET single-file", mk.pe_file(extra=web + b"\x10" + b"\0" * 7 + scan.DOTNET_BUNDLE), short)):
+            self.assertIn("  network signs: " + want, run("scan", self.put("t.exe", exe))[1], name)
+
     def test_an_app_script_named_pyi_something_is_searched(self):
         own = [(n, b"x") for n in ("pyiboot01_bootstrap", "pyi_rth_inspect", "pyimod02_importers", "_pyi_rth_utils")]
         data = bundle(scripts=own + [("pyi_helper", b"z\x07urlopen")])

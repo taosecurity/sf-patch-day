@@ -26,6 +26,7 @@ Made-up files. The mods file called `TM_Glob` a `MISC` record when the snapshot 
 - The refusal of a key written twice in the mods file didn't say which master it was in. 0.9.0 has this.
 - `dlls` didn't list the DLL names in a plugin's text when `GetProcAddress` was its only loading import. It does now, and says that the plugin can find functions by name, not that it can load DLLs. 0.9.0 has this bug.
 - `scan` said "network signs: none found" for a PyInstaller program that it couldn't read, or could read only in part. It now says "none found in what could be read". 0.9.0 has this bug.
+- `scan` said "web addresses only (...; nothing else points to network use)" for such a program, and for a .NET single-file app, whose bundled code it doesn't read. It now says "web addresses only in what could be read". 0.9.0 has this bug.
 - `scan` didn't search an app's own script whose name starts with `pyi_`, because it took it for PyInstaller's. 0.9.0 has this bug.
 - `scan` told the modules that Python added by the version of Python that ran `scan`, not the program's, so the same program could list other packages. 0.9.0 has this bug.
 - `scan --compare` showed a `how sure` note that was true of one release only without saying which. It now starts with `old:` or `new:`. 0.9.0 has this.
