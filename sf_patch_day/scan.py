@@ -476,6 +476,12 @@ def _listing(path, side):
     elif os.path.isfile(path):
         try:
             with zipfile.ZipFile(path) as z:
+                with open(path, "rb") as f:
+                    if f.read(2) != b"PK":  # zipfile also opens a zip that sits at the end of another file
+                        problems.append((path, "is a program or another file with a zip inside it, and only that zip "
+                                               "would be compared. Fix: put the old and the new file in a folder "
+                                               "each, under the same name, and compare the folders"))
+                        return None, problems
                 for info in z.infolist():
                     if not info.is_dir():
                         name = info.filename.replace("\\", "/")

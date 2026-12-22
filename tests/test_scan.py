@@ -801,6 +801,20 @@ class TestCompare(Temp):
         self.assertEqual(notes(address + b"\0", address + b"\0https://docs.mytool.org/\0"), [])  # one more address
         self.assertEqual(len(notes(address + b"\0", address + b"\0api.mytool.org\0", go=True)), 1)
 
+    def test_program_with_a_zip_inside(self):
+        with open(self.zip("inner.zip", {"readme.txt": b"same"}), "rb") as f:
+            inner = f.read()
+        a, b = (self.put(os.path.join(side, "setup.exe"), mk.pe_file(extra=side.encode()) + inner)
+                for side in ("old", "new"))
+        code, text = run("scan", "--compare", a, b)
+        self.assertEqual(code, 3)
+        self.assertIn("setup.exe: is a program or another file with a zip inside it", text)
+        self.assertIn("RESULT: CANNOT CHECK", text)
+        # What the message says to do works.
+        code, text = run("scan", "--compare", os.path.dirname(a), os.path.dirname(b))
+        self.assertEqual(code, 0)
+        self.assertIn("RESULT: COMPARED: 0 added, 0 removed, 1 changed, 0 unchanged", text)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
