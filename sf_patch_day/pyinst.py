@@ -38,10 +38,13 @@ OWN_PREFIXES = ("pyiboot", "pyi_rth_", "pyimod", "_pyi_rth", "pyi_")  # PyInstal
 NETWORK_MODULES = ("urllib.request", "http.client", "socket", "ssl", "ftplib", "smtplib", "xmlrpc.client",
                    "requests", "urllib3", "httpx", "aiohttp", "websocket", "websockets", "webview", "pycurl",
                    "grpc", "paramiko")
-# Names that network code uses, looked for in the strings of the app's own code.
-NETWORK_NAMES = re.compile(rb"(?<![A-Za-z0-9_])(urlopen|urlretrieve|HTTPSConnection|HTTPConnection|"
-                           rb"create_connection|getaddrinfo|requests|urllib3|httpx|aiohttp|websocket|"
-                           rb"socket|webbrowser|api\.github\.com)(?![A-Za-z0-9_])")
+# Names that network code uses, looked for in the strings of the app's own code: as a word of its own, or as a whole
+# short string (its type and its length come first), because the next item's type byte can be a letter.
+_NAMES = (b"urlopen", b"urlretrieve", b"HTTPSConnection", b"HTTPConnection", b"create_connection", b"getaddrinfo",
+          b"requests", b"urllib3", b"httpx", b"aiohttp", b"websocket", b"socket", b"webbrowser", b"api.github.com")
+NETWORK_NAMES = re.compile(rb"(?<![A-Za-z0-9_])(?:" + b"|".join(map(re.escape, _NAMES)) + rb")(?![A-Za-z0-9_])|" +
+                           b"|".join(rb"(?<=[zZ\xda\xfa]" + re.escape(bytes([len(n)])) + b")" + re.escape(n)
+                                     for n in _NAMES))
 
 
 class BundleError(ValueError):
@@ -249,7 +252,7 @@ def _trim(blob, m):
 
 def _strings_info(blob):
     urls = list(dict.fromkeys(u for u in (_trim(blob, m) for m in URL.finditer(blob)) if u))
-    names = list(dict.fromkeys(m.group(1).decode("ascii") for m in NETWORK_NAMES.finditer(blob)))
+    names = list(dict.fromkeys(m.group().decode("ascii") for m in NETWORK_NAMES.finditer(blob)))
     return urls, names
 
 

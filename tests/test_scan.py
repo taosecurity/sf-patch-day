@@ -159,6 +159,12 @@ class TestPyInstaller(unittest.TestCase):
         mod = [c for c in s["code_signs"] if c["where"] == "mytool.net"][0]
         self.assertEqual(mod["urls"], ["https://tool.example.net/api"])
 
+    def test_name_followed_by_a_type_letter(self):
+        # z, Z and their 0x80 forms are short strings with a length byte; r (a reference) and z start the next item.
+        for blob in (b"\xda\x07urlopenr\x05\0\0\0", b"z\x07urlopenz\x01x", b"Z\x07urlopen)", b"the urlopen call"):
+            self.assertEqual(pyinst._strings_info(blob), ([], ["urlopen"]), blob)
+        self.assertEqual(pyinst._strings_info(b"z\x08urlopens"), ([], []))  # part of a longer name
+
     def test_damaged_tables(self):
         base = mk.pe_file()
         for pkg in (mk.carchive([("s", "app", b"x", True)], pkglen_delta=10 ** 6),           # start before the file

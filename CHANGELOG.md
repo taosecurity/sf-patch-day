@@ -33,6 +33,7 @@
 Also fixed:
 
 - `scan` no longer calls a program Go when it only holds Go's build-info marker in read-only data.
+- `scan` finds network names in a PyInstaller program's own scripts that it missed before (about 1 in 8 in a test on Python's own library).
 - `scan` shows C++ export names as they are (`?width@ios_base...`), not with codes such as `\x3f` for `?`.
 - `creations --saved` refuses the same unsafe file names as `--log` and `-o`, `--log` refuses the file `-o` or the saved catalog uses, and a colon in an output file name is refused on Windows only.
 
