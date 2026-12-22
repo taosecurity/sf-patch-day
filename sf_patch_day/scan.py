@@ -649,8 +649,10 @@ def compare_report(rep, show_all=False):
                      f"  link time: {_when(t['new'])} in both")
         s = p["signature"]
         was, now = _signature_words(s["old"]), _signature_words(s["new"])
-        lines.append(f"  signature: {was} -> {now}" if was != now else f"  signature: {now} in both" + (
-            "; the organization or issuer in the certificate differs" if s["changed"] else ""))
+        other = s["old"]["signer"] == s["new"]["signer"] and any(s["old"][k] != s["new"][k]
+                                                                 for k in ("organization", "issuer"))
+        lines.append((f"  signature: {was} -> {now}" if was != now else f"  signature: {now} in both") + (
+            "; the organization or issuer in the certificate differs" if other else ""))
         for word, key in (("added", "added"), ("removed", "removed")):
             if p["imports"][key]:
                 lines.append(f"  imports {word} ({len(p['imports'][key])}): {_cut(p['imports'][key], show_all)}")

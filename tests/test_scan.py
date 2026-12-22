@@ -772,6 +772,21 @@ class TestCompare(Temp):
                          {"added": ["mytool.update: " + URL.decode()], "removed": []})
         self.assertEqual(found(b"z\x07nothing", b"z\x07urlopen"), {"added": ["mytool.update: urlopen"], "removed": []})
 
+    def test_other_issuer_is_said_when_the_status_differs_too(self):
+        def signed(extra, issuer):
+            blob = mk.signature_blob("Small Shop", "Small Shop", issuer, b"\x05")
+            return mk.signed_pe(mk.pe_file(extra=extra), blob)
+
+        note = "; the organization or issuer in the certificate differs"
+        self.put(os.path.join("old", "t.exe"), signed(b"one", "Real CA"))
+        shop = {"subject": "Small Shop", "organization": "Small Shop", "issuer": "Real CA"}
+        for issuer, end in (("Self-Made CA", note), ("Real CA", "")):
+            new = self.zip("new.zip", {"t.exe": signed(b"two", issuer)})
+            with mock.patch.object(sign, "verify", return_value=("valid", "valid on this PC", 0, shop)):
+                text = run("scan", "--compare", os.path.join(self.tmp, "old"), new)[1]
+            self.assertIn("  signature: signed, Small Shop, valid -> signed, Small Shop (not confirmed), not checked" +
+                          end + "\n", text)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
