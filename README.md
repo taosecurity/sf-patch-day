@@ -489,9 +489,10 @@ is a made-up example, and [examples/mods.schema.json](examples/mods.schema.json)
 - `replaces`: the master's scripts that your mod ships its own copy of, by script path (see
   [Scripts your mod replaces](#scripts-your-mod-replaces)). These checks need sf-pex-tools too.
 
-`snapshot` and `check` name each key of a master or record entry that they don't know, such as `record` for
-`records`, in a `WARN` line. Nothing under such a key is checked. `check` then ends with exit 1, or 2 when
-something needs a rebuild. `snapshot` still writes the baseline.
+`snapshot` and `check` name each key that they don't know, such as `record` for `records`, or `replaces` beside
+`masters` instead of inside a master's entry, in a `WARN` line. Nothing under such a key is checked. `check` then ends with exit 1, or 2 when
+something needs a rebuild. `snapshot` still writes the baseline. A key written twice in the same place, such as two
+`records` lists for one master, is refused (exit 3), because only the last one would count.
 
 ### Scripts your mod replaces
 
@@ -507,7 +508,8 @@ update that only swaps two of them shows as unchanged.
 
 Another version of sf-pex-tools can list the same code differently. So when a script shows as CHANGED and the
 baseline was taken with another version, or doesn't say which (one taken before 0.9.0), the line says so: run
-`check` again with the version you used for the snapshot (`--pex-tools <its folder>`). It stays `ACTION` (exit 2).
+`check` again with the version you used for the snapshot (`--pex-tools <its folder>`). If the script still shows as
+CHANGED, the version isn't the reason. It stays `ACTION` (exit 2).
 
 When one of the master's archives can't be read, or none is found, both
 commands stop with exit 3 and name it. They also stop when sf-pex-tools can't read a listed script: versions
@@ -724,8 +726,8 @@ What each line means:
 - **.NET network names:** for .NET programs, names such as `HttpClient` and `System.Net.Http`.
 - **PyInstaller bundle:** the Python version, the app's entry scripts, the other packages bundled (libraries, or
   the app's own code), the network modules bundled (`urllib.request`, `socket` and others; bundled isn't proof
-  they're used), and web addresses and network names found in the app's own scripts. Add `--list-bundle` to list
-  everything bundled. `scan` reads only the app's entry scripts, the module archive and
+  they're used), web addresses and network names found in the app's own scripts, and how many web addresses the
+  other packages hold. Add `--list-bundle` to list everything bundled. `scan` reads only the app's entry scripts, the module archive and
   the modules in it that aren't Python's or PyInstaller's own, as text, not decompiled. If one of these lies past
   the end of the archive, or its data is cut short or damaged, the report counts it and names it as one that
   couldn't be read. Python's own modules, bundled DLLs and data files are only listed: `scan` doesn't open them

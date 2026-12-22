@@ -856,6 +856,23 @@ class TestCompare(Temp):
         a, b = self.zip("a.zip", {"t.exe": pyi_program(b"one")}), self.zip("b.zip", {"t.exe": exe})
         self.assertIn("NOTE: new: " + want, run("scan", "--compare", a, b)[1])
 
+    def test_a_script_that_runs_into_what_follows_the_archive_is_said(self):
+        # (0.9.0) The end of the file counted, so a script could "hold" the text of a signature after the archive.
+        exe = mk.pe_file() + mk.carchive([("s", "app", b"x = 1", False), ("z", "PYZ.pyz", mk.pyz([]), False)])
+        exe = exe.replace(struct.pack("!IIBc", 5, 5, 0, b"s"), struct.pack("!IIBc", 2000, 5, 0, b"s"))
+        b = self.scan_json(self.put("t.exe", exe + (URL + b" ") * 200))[1]["files"][0]["pyinstaller"]
+        self.assertEqual((b["unreadable"], b["code_signs"]),
+                         (["app (its place is past the end of the archive)"], []))
+
+    def test_how_sure_says_what_was_read(self):
+        # (0.9.0) It said that only the scripts and the module names were read, above a module's web addresses.
+        exe = mk.pe_file() + mk.carchive([("s", "app", b"x", True),
+                                          ("z", "PYZ.pyz", mk.pyz([("mytool.net", b" " + URL)]), False)])
+        code, text = run("scan", self.put("t.exe", exe))
+        self.assertIn("web addresses in other bundled packages: mytool (1)", text)
+        self.assertIn("how sure: PyInstaller: the app's scripts, and the bundled modules that aren't Python's or "
+                      "PyInstaller's own, were searched as text, not decompiled", text)
+
     def test_an_empty_module_is_not_cut_short(self):
         toc = mk.marshal_toc([("mytool.empty", 0, 17, 0)])
         exe = mk.pe_file() + mk.carchive([("s", "app", b"x", True), ("z", "PYZ.pyz", mk.pyz([], toc), False)])

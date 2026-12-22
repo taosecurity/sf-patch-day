@@ -116,10 +116,11 @@ PAST_END = "its place is past the end of the archive"
 CUT_SHORT = "its data is cut short"
 
 
-def _entry_bytes(data, start, entry, budget):
-    """(the entry's bytes or None, why it couldn't be read in full or None)."""
+def _entry_bytes(data, start, end, entry, budget):
+    """(the entry's bytes or None, why it couldn't be read in full or None). end: the cookie's offset, which every
+    entry comes before."""
     _t, _n, pos, clen, _u, compressed = entry
-    if pos < 0 or clen < 0 or start + pos + clen > len(data):
+    if pos < 0 or clen < 0 or start + pos + clen > end:
         return None, PAST_END
     if clen > MAX_RAW:
         budget.cut = True
@@ -284,7 +285,7 @@ def summarize(data, cookie, full=False):
            "other_packages": {}, "network_modules": [], "module_names": [], "code_signs": [], "unreadable": [], "cut": False,
            "toc": [{"type": e[0], "name": e[1], "size": e[4]} for e in toc]}
     for e in app_scripts:
-        blob, problem = _entry_bytes(data, start, e, budget)
+        blob, problem = _entry_bytes(data, start, cookie, e, budget)
         if problem:
             out["unreadable"].append(f"{e[1]} ({problem})")
         if blob is None:
@@ -296,7 +297,7 @@ def summarize(data, cookie, full=False):
     for e in toc:
         if e[0] != "z":
             continue
-        blob, problem = _entry_bytes(data, start, e, budget)
+        blob, problem = _entry_bytes(data, start, cookie, e, budget)
         if blob is not None:
             try:
                 modules = read_pyz(blob)

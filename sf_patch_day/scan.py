@@ -437,7 +437,8 @@ def how_sure(r):
     if "pyinstaller_unreadable" in keys:
         notes.append("PyInstaller, but its contents couldn't be read: the app's code wasn't checked")
     if "pyinstaller" in keys:
-        notes.append("PyInstaller: only the app's own scripts and module names were read, not decompiled")
+        notes.append("PyInstaller: the app's scripts, and the bundled modules that aren't Python's or PyInstaller's "
+                     "own, were searched as text, not decompiled")
     if "dotnet" in keys:
         notes.append(".NET: the native imports say little; the .NET names found are the better evidence")
     if "dotnet_bundle" in keys:

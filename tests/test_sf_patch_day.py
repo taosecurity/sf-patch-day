@@ -1567,6 +1567,18 @@ class TestDrift(Temp):
         self.assertIn('"testmaster.esm" is listed twice', out)
         self.assertIn('record "tm_quest" is listed twice', out)
 
+    def test_a_key_written_twice_is_refused(self):
+        # (0.9.0) JSON keeps only the last of two equal keys, so the first list was never watched.
+        one, two = '[{"edid": "TM_Quest"}]', '[{"edid": "TM_Start"}]'
+        for text, key in (('{"TestMaster.esm": {"records": %s, "records": %s}}', "records"),
+                          ('{"TestMaster.esm": {"records": %s}, "TestMaster.esm": {"records": %s}}',
+                           "TestMaster.esm")):
+            write(self.mods, ('{"masters": %s}' % (text % (one, two))).encode())
+            code, out = self.check()
+            self.assertEqual(code, 3, out)
+            self.assertIn(f'the key "{key}" is written twice in the same place, and only the last one would count: '
+                          f'put what both hold under one', out)
+
     def test_name_case_fixed_after_snapshot(self):
         with open(self.mods, "w", encoding="utf-8") as f:
             json.dump({"masters": {"testmaster.esm": {"records": [{"edid": "tm_start", "copied": True}]}}}, f)
@@ -1948,7 +1960,9 @@ class TestDriftReplacedScripts(Temp):
                                     f"{TOOLS.pex.VERSION}, which can list the same code differently. To tell, run "
                                     f"this check again with sf-pex-tools 0.0.9 (--pex-tools <its folder>)"),
                           (None, f"the baseline doesn't say which sf-pex-tools version took it (this check used "
-                                 f"{TOOLS.pex.VERSION})")):
+                                 f"{TOOLS.pex.VERSION}), and another version can list the same code differently. To "
+                                 f"tell, run this check again with the version you used for the snapshot (--pex-tools "
+                                 f"<its folder>): if it still says CHANGED then, the version isn't the reason")):
             b.pop("pex_tools", None)
             if was:
                 b["pex_tools"] = was
@@ -2398,6 +2412,8 @@ class TestSchema(unittest.TestCase):
         with open(os.path.join(examples, "mods.schema.json"), encoding="utf-8") as f:
             master = json.load(f)["properties"]["masters"]["additionalProperties"]["properties"]
         self.assertEqual(sorted(drift.MASTER_KEYS), sorted(master))
+        with open(os.path.join(examples, "mods.schema.json"), encoding="utf-8") as f:
+            self.assertEqual(sorted(drift.TOP_KEYS), sorted(json.load(f)["properties"]))
         self.assertEqual(sorted(drift.RECORD_KEYS), sorted(master["records"]["items"]["properties"]))
         self.assertEqual(drift.unknown_keys(drift.load_mods(os.path.join(examples, "mods.example.json"))), [])
 
@@ -2426,6 +2442,13 @@ class TestMisspelledKey(Temp):
         self.assertIn("RESULT: no change found, but see the WARN lines above (exit 1)", out)
         rep = json.loads(self.drift(spec, "--json")[1][1])
         self.assertEqual(([f["level"] for f in rep["findings"]].count("WARN"), rep["exit"]), (2, 1))
+
+    def test_a_key_beside_masters_is_named(self):
+        mods = {"$schema": "mods.schema.json", "mod": "MyMod.esm", "about": "x",
+                "masters": {"TestMaster.esm": {"records": []}}, "replaces": ["scripts/TM/Api.pex"]}
+        self.assertEqual(drift.unknown_keys(mods), [
+            "mods file: the top level has the key \"replaces\", which sf-patch-day doesn't know, so nothing under it "
+            "is checked. Known keys: mod, about, masters"])
 
     def test_known_keys_give_no_line(self):
         spec = {"used_by": ["MyMod.esm"], "records": [{"edid": "TM_Quest", "type": "QUST", "copied": True,

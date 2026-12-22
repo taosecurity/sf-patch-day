@@ -4,7 +4,7 @@
 
 ### What's new
 
-- `drift snapshot` and `drift check` name each key in a master or record entry of the mods file that they don't know, in a `WARN` line. `check` then ends with exit 1, or 2 when something needs a rebuild.
+- `drift snapshot` and `drift check` name each key in the mods file that they don't know, at the top level or in a master or record entry, in a `WARN` line. `check` then ends with exit 1, or 2 when something needs a rebuild.
 - `dlls` says that a plugin's seven `bcrypt.dll` imports may come from CommonLibSF, where they work out a SHA-512 hash and don't use the network. New JSON key `whose_code.hash_imports`.
 - `scan --compare` says how many usually harmless addresses were added or removed. New JSON key `harmless_addresses`.
 - `scan` is much faster on a large program: 12 seconds instead of 61 for a 51 MB one, with both versions run at the same time on one PC.
@@ -24,11 +24,13 @@ Made-up files. The mods file says `record` for `records`, the snapshot was taken
 ### Fixes
 
 - `--log` and `-o` could replace a program: with a name such as `tool.exe\.` or `tool.exe\x\..`, which Windows reads as `tool.exe`, or with a program or script name ending in `.asi`, `.bat`, `.cmd`, `.com`, `.hta`, `.js`, `.msi`, `.ps1`, `.psm1`, `.py`, `.pyw`, `.scr`, `.sh`, `.sys`, `.vbs` or `.wsf`. `creations --saved` checks the same list. All are refused now, and so is a `--log` name that only differs from the `-o` file by a dot or space at the end. 0.7.0, 0.8.0 and 0.8.1 have this bug.
-- `scan` and `scan --compare` said nothing when an entry script, the module archive or one of the app's modules in a PyInstaller program lies past the end of the archive or is cut short. They name it now, and say how many bundled files couldn't be read. Python's own modules, bundled DLLs and data files are still only listed, not opened or checked. 0.7.0, 0.8.0 and 0.8.1 have this bug.
+- `scan` and `scan --compare` said nothing when one of the app's modules in a PyInstaller program lies past the end of the module archive, or when the data of a compressed module or entry script is cut short. They also read an entry script that runs past the end of the archive into data that follows it, such as a signature, as if it were whole. They name all of these now, say why most of them couldn't be read, and say how many there are. Python's own modules, bundled DLLs and data files are still only listed, not opened or checked. 0.7.0, 0.8.0 and 0.8.1 have this bug.
 - `drift check` reported a replaced script as CHANGED when it was only compiled again and the baseline was taken with another sf-pex-tools version. It still says `ACTION`, and now says that this may be the reason. If your baseline was taken before 0.9.0, it doesn't name the version: run `check` again with the sf-pex-tools version you used for the snapshot, or compare the script by hand. 0.8.0 and 0.8.1 have this bug.
-- `drift check` passed over a misspelled key in the mods file, so what was under it was never checked. 0.7.0, 0.8.0 and 0.8.1 have this bug: run `check` with 0.9.0 and read its `WARN` lines.
+- `drift check` passed over a misspelled or misplaced key in the mods file, so what was under it was never checked. 0.7.0, 0.8.0 and 0.8.1 have this bug: run `check` with 0.9.0 and read its `WARN` lines.
+- `drift snapshot` and `drift check` read only the last of two equal keys in the mods file, such as two `records` lists for one master, and didn't say so. What was under the first one was never checked. They refuse such a file now (exit 3) and name the key. 0.7.0, 0.8.0 and 0.8.1 have this bug.
 - `dlls` said a plugin "can load DLLs" when the only such import was `GetProcAddress`. 0.8.0 and 0.8.1 have this bug.
 - `drift init` didn't name replaced scripts in its messages on what to add to the mods file. Neither did the message that `snapshot` and `check` print for a mods file with an empty `masters`. 0.8.0 and 0.8.1 have this bug.
+- The `how sure` line of `scan` said that only the scripts and the module names of a PyInstaller program were read. The modules that aren't Python's or PyInstaller's own were searched for web addresses too, and the line says so now. 0.7.0, 0.8.0 and 0.8.1 have this.
 - `scan --compare` said "findings: the same" when usually harmless addresses had changed, without saying so. 0.8.0 and 0.8.1 have this.
 - `scan` could miss a host name or address in a Windows string table, or show a host name, IP address or web address with an extra character. 0.8.1 has this bug. 0.6.0, 0.7.0 and 0.8.0 show the extra character on web addresses too.
 

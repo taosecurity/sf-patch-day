@@ -34,9 +34,18 @@ class DriftError(Exception):
 
 # ---- the mods file ---------------------------------------------------------------------------------------------
 def load_mods(path):
+    repeated = []
+
+    def pairs(items):
+        d = dict(items)
+        if len(d) < len(items):
+            names = [k for k, _v in items]
+            repeated.extend(f'the key "{k}" is written twice in the same place, and only the last one would count: put '
+                            f'what both hold under one' for k in d if names.count(k) > 1)
+        return d
     try:
         with open(path, encoding="utf-8") as f:
-            mods = json.load(f)
+            mods = json.load(f, object_pairs_hook=pairs)
     except OSError as e:
         raise DriftError(f"can't read the mods file {path}: {e.strerror}. Fix: check the path.")
     except json.JSONDecodeError as e:
@@ -45,7 +54,7 @@ def load_mods(path):
     except (UnicodeDecodeError, RecursionError, ValueError) as e:  # not UTF-8 (a UTF-16 save from Notepad), too deep, a huge number
         raise DriftError(f"{path} can't be read as a mods file ({type(e).__name__}). Fix: save it as UTF-8 JSON like "
                          f"examples/mods.example.json.")
-    problems = validate_mods(mods)
+    problems = repeated + validate_mods(mods)
     if problems:
         raise DriftError(f"{path} doesn't follow the mods file format:",
                          [f"  {p}" for p in problems] + ["Fix: see the README section 'The mods file' and examples/mods.example.json."])
@@ -57,17 +66,18 @@ def load_mods(path):
 
 
 # The keys in examples/mods.schema.json (a test keeps the two the same).
+TOP_KEYS = ("mod", "about", "masters")
 MASTER_KEYS = ("used_by", "ba2", "records", "functions", "replaces")
 RECORD_KEYS = ("edid", "type", "copied", "stages", "why", "used_by")
 
 
 def unknown_keys(mods):
-    """A line for each key of a master or record entry that sf-patch-day doesn't know: likely a misspelled one, whose
-    names nothing would watch. For a mods file that validate_mods accepts."""
+    """A line for each key at the top level, or in a master or record entry, that sf-patch-day doesn't know: likely a
+    misspelled or misplaced one, whose names nothing would watch. For a mods file that validate_mods accepts."""
     def line(where, key, known):
         return (f"mods file: {where} has the key \"{key}\", which sf-patch-day doesn't know, so nothing under it is "
                 f"checked. Known keys: {', '.join(known)}")
-    out = []
+    out = [line("the top level", k, TOP_KEYS) for k in mods if k not in TOP_KEYS + ("$schema",)]  # an editor's own key
     for name, spec in mods["masters"].items():
         out += [line(f'"{name}"', k, MASTER_KEYS) for k in spec if k not in MASTER_KEYS]
         for i, r in enumerate(spec.get("records", [])):
@@ -379,7 +389,8 @@ def other_listing(base, now):
     if was is None:
         return (f". Or it was only compiled again: the baseline doesn't say which sf-pex-tools version took it (this "
                 f"check used {cur}), and another version can list the same code differently. To tell, run this check "
-                f"again with the version you used for the snapshot (--pex-tools <its folder>)")
+                f"again with the version you used for the snapshot (--pex-tools <its folder>): if it still says "
+                f"CHANGED then, the version isn't the reason")
     return (f". Or it was only compiled again: the snapshot was taken with sf-pex-tools {was} and this check used {cur}, "
             f"which can list the same code differently. To tell, run this check again with sf-pex-tools {was} "
             f"(--pex-tools <its folder>)")
