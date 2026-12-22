@@ -452,5 +452,10 @@ def _text_lines(rep, how_version):
             ", and some are locked to other game versions too" if c.get(LOCKED) else "")
     if no_folder and rep["exit"] <= 1 and not rep["plugins"]:
         word = "no SFSE plugins folder, so no plugins were checked"
+    if rep["sfse"]["sfse_found"] is False and not rep["game_pass"]:
+        if rep["exit"] == 1 and not no_folder:
+            word = "SFSE for this game version is missing, so no SFSE plugin loads"
+        else:
+            word += "; SFSE for this game version is missing"
     lines.append(f"RESULT: {word} ({summary})")
     return lines

@@ -2771,5 +2771,28 @@ class TestSavedIsCheckedLikeAnOutput(Temp):
             self.assertEqual(code, 0, text)
 
 
+class TestResultNamesMissingSFSE(Temp):
+    """(0.7.0) The RESULT line says SFSE is missing, not only the SFSE line higher up."""
+
+    def result(self, plugins):
+        game = self.p("Starfield")
+        write(os.path.join(game, "Starfield.exe"), mk.pe_file(file_version=(1, 16, 300, 0)))
+        os.makedirs(os.path.join(game, "Data"))
+        for name, data in plugins:
+            write(os.path.join(game, "Data", "SFSE", "Plugins", name), data)
+        code, out = run("dlls", "--game", game)
+        return code, [l for l in out.splitlines() if l.startswith("RESULT:")][0]
+
+    def test_with_a_plugin(self):
+        code, line = self.result([("Listed.dll", mk.sfse_plugin(name="Listed", compatible=[V300]))])
+        self.assertEqual(code, 1)
+        self.assertIn("RESULT: SFSE for this game version is missing, so no SFSE plugin loads (works: 1)", line)
+
+    def test_without_a_plugins_folder(self):
+        code, line = self.result([])
+        self.assertEqual(code, 1)
+        self.assertIn("no SFSE plugins folder, so no plugins were checked; SFSE for this game version is missing", line)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
