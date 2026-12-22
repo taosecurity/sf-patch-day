@@ -179,7 +179,21 @@ MAY_FAIL_NO_SIGNS = ("version independent by its version data's signature-scan c
 MAY_FAIL_NO_SIGNS_TODO = ("SFSE loads it, but it may use fixed addresses that changed on this version. Test it, or "
                           "check its page")
 BROKEN_TODO = "SFSE refuses it on every game version: turn it off and ask its author for a fixed build"
+OLD_VERSION_TODO = "SFSE refuses this old version on every game version: update the plugin"
 LISTS_ONLY = "lists only "  # starts the reason of a plugin locked by its version list
+
+# Plugins SFSE judges by the exact name in their version data. These are facts read from SFSE's source
+# (sfse/PluginManager.cpp, commit 48535cc of 2026-06-09): check them again when SFSE changes its list.
+SFSE_BLOCKS_BELOW = {  # name: the first plugin version SFSE accepts, as the version data stores it
+    "BakaAchievementEnabler": pe.pack_version(2, 0, 0),
+    "BakaKillMyGames": pe.pack_version(2, 0, 0),
+    "BakaQuitGameFix": pe.pack_version(2, 0, 0),
+    "BakaQuickFullSaves": pe.pack_version(2, 0, 0),
+    "StarfieldRadio": 10001,
+    "SaveTweaks": 4,
+    "Starfield-NoAffinityLoss": 10301,
+}
+SFSE_NEVER_INDEPENDENT = ("Starfield Engine Fixes - SFSE Plugin by LarannKiar",)  # goes by its version list only
 
 
 def describe_flags(block, scan_signs=None):
@@ -224,12 +238,16 @@ def _ruling(block, target, al_present, sfse_version, scan_signs):
         return answer(LOCKED, "version data format 0, which SFSE refuses", BROKEN_TODO)
     if not block["name"]:
         return answer(LOCKED, "no plugin name in its version data, which SFSE refuses", BROKEN_TODO)
+    minimum = SFSE_BLOCKS_BELOW.get(block["name"], 0)
+    if block["plugin_version"] < minimum:
+        return answer(LOCKED, f"SFSE blocks this plugin before plugin version {pe.plugin_version_text(minimum)}",
+                      OLD_VERSION_TODO)
     if sfse_version is not None and block["sfse_required"] > sfse_version:
         return answer(NEEDS_SFSE, f"asks for SFSE {pe.version_text(block['sfse_required'])}, "
                                   f"installed SFSE is {pe.version_text(sfse_version)}")
     a, s = block["address"], block["structure"]
     independent = bool(a & (pe.ADDR_SIG | pe.ADDR_LIB2)) and bool(s & (pe.STRUCT_NONE | pe.STRUCT_1_14_70)) \
-        and not block["reserved_breaking"]
+        and not block["reserved_breaking"] and block["name"] not in SFSE_NEVER_INDEPENDENT
     listed = pe.pack_version(*target) in block["compatible"]
     uses_al = bool(a & pe.ADDR_LIB2)
     if not independent and not listed:

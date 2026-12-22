@@ -2827,6 +2827,27 @@ class TestSFSERefuses(Temp):
         self.assertIn("no plugin name", r["reason"])
         self.assertIn("ask its author for a fixed build", r["what_to_do"])
 
+    def test_old_versions_blocked_by_name(self):
+        table = getattr(dlls, "SFSE_BLOCKS_BELOW", {})
+        self.assertEqual(len(table), 7)
+        for name, minimum in table.items():
+            with self.subTest(name=name):
+                r = self.judge(name=name, plugin_version=minimum - 1, compatible=[V300])
+                self.assertEqual(r["verdict"], dlls.LOCKED)
+                self.assertIn("before plugin version " + pe.plugin_version_text(minimum), r["reason"])
+                self.assertIn("update the plugin", r["what_to_do"])
+                self.assertEqual(self.judge(name=name, plugin_version=minimum, compatible=[V300])["verdict"],
+                                 dlls.WORKS)
+                self.assertEqual(self.judge(name=name + "X", plugin_version=1, compatible=[V300])["verdict"],
+                                 dlls.WORKS)  # SFSE compares the whole name
+
+    def test_never_version_independent(self):
+        names = getattr(dlls, "SFSE_NEVER_INDEPENDENT", ())
+        self.assertEqual(len(names), 1)
+        for name in names:
+            self.assertEqual(self.judge(name=name, address=4, structure=8, compatible=[V244])["verdict"], dlls.LOCKED)
+            self.assertEqual(self.judge(name=name, address=4, structure=8, compatible=[V300])["verdict"], dlls.WORKS)
+
 
 def _bash():
     """bash, or on Windows the one that comes with Git (plain bash.exe there is WSL)."""
