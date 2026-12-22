@@ -684,8 +684,9 @@ no link date (most .NET DLLs and Go programs) shows `none`, and `null` in `--jso
 texts back to back, so an address in one can end with the start of the next text, and the same address can be listed
 as both added and removed; a NOTE says so. The files and modules bundled in a PyInstaller program are compared by name
 only, so one that changed under the same name isn't listed; a NOTE says that too. Exit 0 when every file
-was read, 3 otherwise, or when there was nothing to compare; differences don't change the exit code. A large program
-takes a while (about a minute to compare two releases of a 51 MB one).
+was read, 3 otherwise, or when there was nothing to compare; differences don't change the exit code. A program read only
+in part (see [Exit codes](#exit-codes)) counts as read, and a NOTE under it says what is missing. A large program takes a
+while (about a minute to compare two releases of a 51 MB one).
 
 ## Where things are: Steam, Game Pass, MO2 and Vortex
 
@@ -719,8 +720,14 @@ folders and shows them only to programs it starts:
 
 `creations` returns 0 when nothing changed or it saved a first copy, 1 when Creations were added, removed or
 updated, and 3 when it can't check. `drift init`, `drift snapshot` and `fingerprint` return 0 on success and 3 on a
-problem. `scan` returns 0 when every file was read and 3 when one couldn't be; its findings, and the differences `--compare` finds, never change the exit code. Scripts should rely on the exit code. The rest of this section is for people who read the output from a
-script:
+problem. `scan` returns 0 when every file was read and 3 when one couldn't be; its findings, and the differences `--compare` finds, never change the exit code. Scripts should rely on the exit code.
+
+A program that `scan` could read only in part still counts as read, so the exit code stays 0. That happens with a damaged
+import table, a file in a PyInstaller program that can't be read, or more bundled data than the tool unpacks in memory. The
+report says what is missing: `scan` in its `how sure` line or the lines about the PyInstaller program, and `--compare` in
+a NOTE (`problems` under the file's `program` in `--json`).
+
+The rest of this section is for people who read the output from a script:
 
 - The text reports of `dlls`, `drift check` and `creations`, and every failed run, end with a `RESULT:` line.
 - With `--json`, a finished report is JSON only, with the exit code in its `exit` field. `dlls --json` can return

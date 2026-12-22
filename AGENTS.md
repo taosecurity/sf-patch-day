@@ -136,12 +136,15 @@ is added.
   2 rebuild, 3 can't read or bad command. creations 0 no changes or a first copy saved, 1 changes, 3 can't check
   (catalog missing or broken, saved copy broken, or a refused `--saved`). init, snapshot and fingerprint: 0 done, 3
   problem. scan 0 every file read, 3 a file or path couldn't be read, or no `.exe` or `.dll` was found in
-  what was given (its findings never change the exit code). The scan JSON has `files` (each with `file`, `size`, `sha256`, `what`, `built_with`, `signature`, `imports`, `risk`, `exports`,
+  what was given (its findings never change the exit code). A program read only in part (a damaged import table, a
+  PyInstaller file that can't be read, or more bundled data than the limit) counts as read, so exit 0 doesn't mean
+  that all of it was read: see `how_sure`, and `unreadable` and `cut` under `pyinstaller`. The scan JSON has `files` (each with `file`, `size`, `sha256`, `what`, `built_with`, `signature`, `imports`, `risk`, `exports`,
   `text`, `pyinstaller`, `network_signs`, `how_sure`, or `error`), `problems`, `summary` and `exit`. The
   `scan --compare` JSON has `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each with `program`, which is null for a file that isn't an `.exe` or `.dll`, a zip included:
   `link_time` (seconds since 1970, null when the file holds no date), `signature`, `imports`, `findings`,
   `how_sure`, `problems`), `unchanged`, `summary`, `problems` and
-  `exit` (0 all read, 3 otherwise; differences don't change it).
+  `exit` (0 all read, 3 otherwise; differences don't change it, and neither does a program read only in part, whose
+  own `problems` say what is missing).
 - Log: `--verbose` writes it to stderr; `--log <file>` writes it to a file. Off unless asked.
 
 ## 7. Limits
