@@ -317,8 +317,8 @@ class PE:
 
     def string_tables(self):
         """[(start, end, [strings as UTF-16 bytes])] for each block of the string tables (resource type 6), by file
-        offset. A block is 16 strings, each a 2-byte length and the text, with no end mark. A block that is damaged
-        ends at its last whole string, and one that overlaps an earlier block is left out."""
+        offset. A block is 16 strings, each a 2-byte length and the text, with no end mark. One that isn't exactly
+        that (damaged, or something else) is left out, and so is one that overlaps an earlier block."""
         base = self.off(self.directory(2)[0]) if self.directory(2)[0] and len(self.sections) <= MAX_SECTIONS else None
         if base is None:
             return []
@@ -356,8 +356,9 @@ class PE:
                     break
                 strings.append(bytes(d[at + 2:after]))
                 at = after
-            out.append((start, at, strings))
-            done = at
+            if len(strings) == 16 and not any(d[at:end]):  # only zeros may follow
+                out.append((start, at, strings))
+            done = end
         return out
 
 

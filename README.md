@@ -725,8 +725,11 @@ What each line means:
 - **PyInstaller bundle:** the Python version, the app's entry scripts, the other packages bundled (libraries, or
   the app's own code), the network modules bundled (`urllib.request`, `socket` and others; bundled isn't proof
   they're used), and web addresses and network names found in the app's own scripts. Add `--list-bundle` to list
-  everything bundled. The scripts are read as text, not decompiled. A module or file that lies past the end of the
-  archive, or whose data is cut short or damaged, is counted and named as one that couldn't be read.
+  everything bundled. `scan` reads only the app's entry scripts, the module archive and
+  the modules in it that aren't Python's or PyInstaller's own, as text, not decompiled. If one of these lies past
+  the end of the archive, or its data is cut short or damaged, the report counts it and names it as one that
+  couldn't be read. Python's own modules, bundled DLLs and data files are only listed: `scan` doesn't open them
+  or check that they are whole.
 - **network signs:** a one-line summary. "web addresses only" usually means a home page or help link.
 - **how sure:** what limits the evidence, such as a packed file or a .NET program.
 

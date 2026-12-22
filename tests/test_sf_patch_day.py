@@ -3484,7 +3484,8 @@ class TestProgramNameIsReadFromTheFullPath(Temp):
         mods, cat = self.p("mods.json"), self.p("game", "ContentCatalog.txt")
         write(mods, b'{"masters": {}}')
         write(cat, mk.catalog({"a": mk.creation("Example Hats")}))
-        ends = [("tool" + e, "") for e in (".asi", ".bat", ".CMD", ".com", ".msi", ".ps1", ".scr", ".sys", ".vbs")]
+        ends = [("tool" + e, "") for e in (".asi", ".bat", ".CMD", ".com", ".hta", ".js", ".msi", ".ps1", ".psm1", ".py",
+                                           ".pyw", ".scr", ".sh", ".sys", ".vbs", ".wsf")]
         ends += [("tool.exe", os.sep + "."), ("tool.exe", os.sep + "x" + os.sep + ".."), ("tool.asi", ".")]
         ends += [("tool.exe", "/."), ("tool.exe", "\\.\\")] if os.name == "nt" else []
         for name, tail in ends:

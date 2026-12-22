@@ -214,8 +214,8 @@ def refuse_game_folder(out, data):
 
 
 NOT_FOR_OUTPUT = (".esm", ".esp", ".esl", ".ba2", ".zip", ".7z", ".rar", ".strings", ".dlstrings", ".ilstrings",
-                  ".pex", ".psc", ".dll", ".exe", ".asi", ".bat", ".cmd", ".com", ".msi", ".ps1", ".scr", ".sys",
-                  ".vbs")
+                  ".pex", ".psc", ".dll", ".exe", ".asi", ".bat", ".cmd", ".com", ".hta", ".js", ".msi", ".ps1",
+                  ".psm1", ".py", ".pyw", ".scr", ".sh", ".sys", ".vbs", ".wsf")
 INPUT_OPTIONS = ("catalog", "saved", "mods", "baseline", "plugin")
 
 

@@ -605,14 +605,24 @@ class TestWideHostsAndAddresses(Temp):
         self.assertEqual((t["hosts"], t["ips"]), (["api.mytool.org"], ["45.67.89.10"]))
 
     def test_string_table_blocks(self):
-        # A damaged block ends at its last whole string, and what follows it is searched as before.
+        # A damaged block isn't read as a table: all of it is searched as before.
         cut = struct.pack("<H", 2) + wide("ok") + struct.pack("<H", 60000) + b"\0\0" + wide("api.mytool.org") + b"\0\0"
         data = self.tabled(["one", "two"], cut)
-        (_s, end, first), (start, stop, second) = pe.PE(data).string_tables()
-        self.assertEqual((first[:3], len(first), second), ([wide("one"), wide("two"), b""], 16, [wide("ok")]))
-        self.assertEqual((start, stop), (end, start + 6))
+        (_s, _e, first), = pe.PE(data).string_tables()
+        self.assertEqual((first[:3], len(first)), ([wide("one"), wide("two"), b""], 16))
         self.assertEqual(scan.text_signs(data, [], False, tables=pe.PE(data).string_tables())["hosts"],
                          ["api.mytool.org"])
+        # Nor is plain text that is only marked as a string table: its first character was read as a length and
+        # lost, and the address with it. 0.9.0 before its release did that. Zeros may follow a table's strings.
+        whole = struct.pack("<H", 14) + wide("api.mytool.org") + bytes(30)
+        for block, tables in ((wide("https://api.mytool.org/v1?x=" + "y" * 200), 0), (wide("api.mytool.org" + " " * 200), 0),
+                              (whole + wide("45.67.89.10") + b"\0\0", 0), (whole + bytes(6), 1)):
+            data = self.tabled(block)
+            got = pe.PE(data).string_tables()
+            self.assertEqual(len(got), tables)
+            t = scan.text_signs(data, [], False, tables=got)
+            self.assertIn("api.mytool.org", " ".join(t["hosts"] + t["urls"]))
+            self.assertEqual(t["ips"], ["45.67.89.10"] if b"4\0005" in block else [])
         # Blocks that share bytes are read once, so a small file can't ask for a lot of work.
         same = bytearray(self.tabled(*[["a"]] * 3))
         for i in range(3):
