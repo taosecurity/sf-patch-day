@@ -674,8 +674,8 @@ CHANGED  SomeTool.exe (51,673,497 -> 51,673,739 bytes)
 RESULT: COMPARED: 0 added, 0 removed, 5 changed, 5 unchanged (evidence only, not a verdict)
 ```
 
-When each side keeps all its files in one folder and the two folder names differ (release folders named by version),
-names are compared inside them, and the report says so. Added programs aren't looked into: run `scan` on them. `--json`
+When a side keeps all its files in one top folder (often named by version) and more names match without it, names are
+compared inside that folder, and the report says so. Added programs aren't looked into: run `scan` on them. `--json`
 gives `old`, `new`, `top_folders_ignored`, `added`, `removed`, `changed` (each with `program`: `link_time`, `signature`,
 `imports`, `findings`, `how_sure` and `problems`), `unchanged`, `summary`, `problems` and `exit`. Exit 0 when every file
 was read, 3 otherwise, or when there was nothing to compare; differences don't change the exit code. A large program

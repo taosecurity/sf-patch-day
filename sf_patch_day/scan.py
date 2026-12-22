@@ -480,10 +480,20 @@ def _listing(path, side):
     return files, problems
 
 
-def _wrapper(files):
-    """The one top folder that holds every file, or None."""
+def _inside_top(files):
+    """(files named from inside the one top folder that holds them all, that folder's name), or None."""
     tops = {name.split("/", 1)[0] if "/" in name else None for name, _item in files.values()}
-    return tops.pop() if len(tops) == 1 else None
+    if len(tops) != 1 or None in tops:
+        return None
+    return {k.split("/", 1)[1]: (n.split("/", 1)[1], i) for k, (n, i) in files.items()}, tops.pop()
+
+
+def _line_up(old, new):
+    """((old files, top folder left out or None), (new files, the same)): release zips often wrap everything in a
+    folder named after the version, so the way that matches the most names is used, as they are if none is better."""
+    a, b, in_a, in_b = (old, None), (new, None), _inside_top(old), _inside_top(new)
+    ways = [(x, y) for x, y in ((a, b), (in_a, in_b), (in_a, b), (a, in_b)) if x and y]
+    return max(ways, key=lambda way: len(way[0][0].keys() & way[1][0].keys()))
 
 
 def _added_removed(old, new):
@@ -544,12 +554,9 @@ def compare(old, new):
            "unchanged": 0}
     usable = sides["old"] is not None and sides["new"] is not None
     if usable:
-        # Release zips often wrap everything in a folder named after the version.
-        top = _wrapper(sides["old"]), _wrapper(sides["new"])
-        if None not in top and top[0].lower() != top[1].lower():
-            rep["top_folders_ignored"] = {"old": top[0], "new": top[1]}
-            sides = {side: {k.split("/", 1)[1]: (n.split("/", 1)[1], i) for k, (n, i) in files.items()}
-                     for side, files in sides.items()}
+        (sides["old"], old_top), (sides["new"], new_top) = _line_up(sides["old"], sides["new"])
+        if old_top or new_top:
+            rep["top_folders_ignored"] = {"old": old_top, "new": new_top}
         hashes, unread = {"old": {}, "new": {}}, set()
         for side, path in (("old", old), ("new", new)):
             with contextlib.nullcontext() if os.path.isdir(path) else zipfile.ZipFile(path) as z:
@@ -600,8 +607,9 @@ def compare_report(rep, show_all=False):
              "verdict.", f"old: {rep['old']}", f"new: {rep['new']}"]
     top = rep["top_folders_ignored"]
     if top:
-        lines.append(f"each side keeps everything in one folder ({top['old']} and {top['new']}): names are compared "
-                     f"inside it")
+        who, folder = (("each side", f"{top['old']} and {top['new']}") if top["old"] and top["new"] else
+                       ("the old side", top["old"]) if top["old"] else ("the new side", top["new"]))
+        lines.append(f"{who} keeps everything in one folder ({folder}): names are compared inside it")
     for word, key in (("ADDED", "added"), ("REMOVED", "removed")):
         for f in rep[key]:
             lines.append(f"{word:8} {f['file']} ({f['size']:,} bytes, SHA-256 {f['sha256']})")

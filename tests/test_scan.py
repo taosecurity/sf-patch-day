@@ -625,6 +625,24 @@ class TestCompare(Temp):
         self.assertIn("can't be read (Permission denied), so nothing was compared", text)
         self.assertIn("RESULT: CANNOT CHECK", text)
 
+    def test_top_folder_on_one_side_only(self):
+        # A release unzipped by hand has its files at the top; the next release's zip keeps them in tool-2/.
+        self.put(os.path.join("mine", "tool.txt"), b"one")
+        self.put(os.path.join("mine", "docs", "a.txt"), b"same")
+        mine = os.path.join(self.tmp, "mine")
+        wrapped = self.zip("tool-2.zip", {"tool-2/tool.txt": b"two", "tool-2/docs/a.txt": b"same"})
+        code, text = run("scan", "--compare", mine, wrapped)
+        self.assertEqual(code, 0)
+        self.assertIn("the new side keeps everything in one folder (tool-2): names are compared inside it", text)
+        self.assertIn("RESULT: COMPARED: 0 added, 0 removed, 1 changed, 1 unchanged", text)
+        rep = json.loads(run("scan", "--compare", "--json", wrapped, mine)[1])
+        self.assertEqual(rep["top_folders_ignored"], {"old": "tool-2", "new": None})
+        # A mod whose own files all sit in one folder (SFSE) isn't mistaken for a wrapped one.
+        plain = self.zip("m1.zip", {"SFSE/Plugins/m.txt": b"one"})
+        wrapped = self.zip("m2.zip", {"m-2/SFSE/Plugins/m.txt": b"two"})
+        code, text = run("scan", "--compare", plain, wrapped)
+        self.assertIn("CHANGED  SFSE/Plugins/m.txt", text)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})
