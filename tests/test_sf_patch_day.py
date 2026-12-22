@@ -2706,5 +2706,36 @@ class TestInsideRealpathError(Temp):
             self.assertFalse(cli.same_folder(os.path.join(folder, "a.txt"), self.p("Other", "b.txt")))
 
 
+class TestLogIsNotAnotherOutput(Temp):
+    """(0.7.0) --log can't be the -o file or the saved catalog, even before either exists."""
+
+    def test_log_equal_to_out(self):
+        mods = self.p("mods.json")
+        write(mods, b'{"masters": {}}')
+        out = self.p("new.json")
+        code, text = run("drift", "snapshot", "--mods", mods, "-o", out, "--log", self.p("x", "..", "new.json"))
+        self.assertEqual(code, 3, text)
+        self.assertIn("is the same file as -o/--out", text)
+        self.assertFalse(os.path.exists(out))
+
+    def test_log_equal_to_saved_catalog(self):
+        saved = self.p("saved.txt")
+        code, text = run("creations", "--catalog", self.p("game", "c.txt"), "--saved", saved, "--log", saved)
+        self.assertEqual(code, 3, text)
+        self.assertIn("--log", text)
+        self.assertIn("is the same file as the", text)
+        self.assertFalse(os.path.exists(saved))
+
+    def test_log_equal_to_default_saved_catalog(self):
+        from unittest import mock
+        saved = self.p("state", "ContentCatalog-saved.txt")
+        os.makedirs(self.p("state"))
+        with mock.patch.object(cli.paths, "default_saved_catalog", lambda env=None: saved):
+            code, text = run("creations", "--catalog", self.p("game", "c.txt"), "--log", saved)
+        self.assertEqual(code, 3, text)
+        self.assertIn("is the same file as the saved catalog", text)
+        self.assertFalse(os.path.exists(saved))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

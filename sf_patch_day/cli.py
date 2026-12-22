@@ -206,6 +206,16 @@ NOT_FOR_OUTPUT = (".esm", ".esp", ".esl", ".ba2", ".zip", ".7z", ".rar", ".strin
 INPUT_OPTIONS = ("catalog", "saved", "mods", "baseline", "plugin")
 
 
+def _same_target(a, b):
+    """True when two names mean one file, whether or not it exists yet."""
+    try:
+        if os.path.exists(a) and os.path.exists(b):
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    return _real(a) == _real(b)
+
+
 def check_output(args):
     """Refuses a --log or -o/--out path that would destroy something: a game or mod file name (.esm, .ba2, .dll and
     the like), a folder, a Windows file-stream name (a colon in the name), or a file that is also one of the run's
@@ -236,6 +246,17 @@ def check_output(args):
         if why:
             raise drift.DriftError(f"{label} {log.show(path)} {why}. Fix: give {label} a new file name in your own "
                                    f"folder (for example report.txt); nothing was written.")
+    # The log against the run's other written files, which may not exist yet.
+    log_path = getattr(args, "log", None)
+    if not log_path:
+        return
+    saved = getattr(args, "saved", None)
+    if getattr(args, "cmd", None) == "creations" and not saved:
+        saved = paths.default_saved_catalog()
+    for label, other in (("-o/--out", getattr(args, "out", None)), ("the saved catalog", saved)):
+        if other and _same_target(log_path, other):
+            raise drift.DriftError(f"--log {log.show(log_path)} is the same file as {label}. Fix: give --log a file "
+                                   f"name of its own; nothing was written.")
 
 
 def write_json(path, obj, force=True):
