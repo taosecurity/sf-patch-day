@@ -734,6 +734,19 @@ class TestCompare(Temp):
         self.assertEqual(rep["changed"][0]["program"]["findings"],
                          {"web addresses": {"added": ["https://api.mytool.org/v1"], "removed": []}})
 
+    def test_linked_folder_is_not_removed_files(self):
+        for side in ("one", "two"):
+            self.put(os.path.join(side, "plugins", "x.txt"), b"x")
+            self.put(os.path.join(side, "y.txt"), b"y")
+        # Windows needs a special right to make a symbolic link, so an ordinary folder plays one.
+        real, link = os.path.islink, os.path.join(self.tmp, "two", "plugins")
+        with mock.patch.object(os.path, "islink", lambda p: p == link or real(p)):
+            code, text = run("scan", "--compare", os.path.join(self.tmp, "one"), os.path.join(self.tmp, "two"))
+        self.assertEqual(code, 3)
+        self.assertNotIn("REMOVED", text)
+        self.assertIn("is a link to another folder, so nothing was compared", text)
+        self.assertIn("RESULT: CANNOT CHECK", text)
+
     def test_outside_text_escaped(self):
         a = self.zip("a.zip", {"x": b"1"})
         b = self.zip("b.zip", {"x": b"1", "evil\x1b[2J\nRESULT: OK": b"2"})

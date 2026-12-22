@@ -460,6 +460,11 @@ def _listing(path, side):
         try:
             for root, dirs, names in os.walk(path, onerror=unreadable):
                 dirs.sort()
+                for d in (os.path.join(root, d) for d in dirs):
+                    if os.path.islink(d):  # os.walk doesn't go into it (it does go into a Windows junction)
+                        problems.append((d, "is a link to another folder, so nothing was compared. Fix: copy the "
+                                            "release to a new folder with the real files in place of the link"))
+                        return None, problems
                 for f in sorted(names):
                     full = os.path.join(root, f)
                     name = os.path.relpath(full, path).replace(os.sep, "/")
